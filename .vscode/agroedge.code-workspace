@@ -1,0 +1,14 @@
+{
+  "folders": [
+    { "path": "backend" },
+    { "path": "dashboard" },
+    { "path": "mobile" }
+  ],
+  "settings": {
+    "files.exclude": {
+      "**/.git": true,
+      "**/__pycache__": true,
+      "**/.dart_tool": true
+    }
+  }
+}
