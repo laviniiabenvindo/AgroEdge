@@ -1,69 +1,87 @@
-import Image from "next/image";
+'use client';
+
+import { useEffect, useState } from 'react';
+import { insertDetection, getPendingDetections } from '../lib/db';
+import { syncOfflineData } from '../lib/sync';
 
 export default function Home() {
+  const [pendingCount, setPendingCount] = useState<number>(0);
+  const [isSyncing, setIsSyncing] = useState<boolean>(false);
+
+  const refreshCount = async () => {
+    try {
+      const records = await getPendingDetections();
+      setPendingCount(records.length);
+    } catch (error) {
+      console.error('Erro ao ler banco local:', error);
+    }
+  };
+
+  useEffect(() => {
+    refreshCount();
+  }, []);
+
+  // Simula o processamento da IA gerando um dado falso
+  const handleSimulate = async () => {
+    await insertDetection({
+      farm_id: 'a1b2c3d4-e5f6-7890-1234-567890abcdef',
+      pest_class: 'ferrugem_asiatica',
+      confidence: 0.98,
+      latitude: -9.6659,
+      longitude: -35.7350,
+      image_data: 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEAAAAAA...', // Base64 simulado
+    });
+    refreshCount();
+  };
+
+  const handleSync = async () => {
+    if (pendingCount === 0) return;
+    
+    setIsSyncing(true);
+    await syncOfflineData();
+    await refreshCount();
+    setIsSyncing(false);
+  };
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+    <main className="min-h-screen bg-[#000000] text-[#BDBDBD] p-6 flex flex-col items-center justify-center font-sans">
+      <div className="w-full max-w-md bg-[#1A1A1A] border border-[#2A2A2A] rounded-xl p-8 shadow-2xl flex flex-col items-center">
+        
+        <h1 className="text-2xl font-bold text-white mb-6 tracking-wide">
+          AgroEdge <span className="text-[#757575] text-sm">MVP</span>
+        </h1>
+
+        {/* Indicador de Status */}
+        <div className="mb-8 flex flex-col items-center">
+          <div className={`w-24 h-24 rounded-full flex items-center justify-center mb-4 border-4 ${pendingCount > 0 ? 'border-orange-500/50 text-orange-500' : 'border-green-500/50 text-green-500'}`}>
+            <span className="text-4xl font-bold">{pendingCount}</span>
+          </div>
+          <p className="text-[#9E9E9E] text-center">
+            {pendingCount > 0 
+              ? 'Registros aguardando conexão' 
+              : 'Tudo sincronizado com a nuvem'}
           </p>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+
+        {/* Botões de Ação */}
+        <div className="w-full flex flex-col gap-4">
+          <button 
+            onClick={handleSimulate}
+            className="w-full py-3 px-4 bg-[#2A2A2A] hover:bg-[#424242] text-white rounded-lg transition-colors font-medium border border-[#424242]"
           >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+            Simular Detecção (Offline)
+          </button>
+
+          <button 
+            onClick={handleSync}
+            disabled={isSyncing || pendingCount === 0}
+            className="w-full py-3 px-4 bg-green-700 hover:bg-green-600 disabled:bg-[#2A2A2A] disabled:text-[#757575] text-white rounded-lg transition-colors font-medium"
           >
-            Documentation
-          </a>
+            {isSyncing ? 'Sincronizando...' : 'Forçar Sincronização'}
+          </button>
         </div>
-      </main>
-    </div>
+
+      </div>
+    </main>
   );
 }
