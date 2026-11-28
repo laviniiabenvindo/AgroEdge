@@ -1,19 +1,66 @@
 'use client';
 
-import { useEffect, useState, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { insertDetection, getPendingDetections } from '../lib/db';
 import { syncOfflineData } from '../lib/sync';
 import { predictPest } from '../lib/ml'; 
 
 export default function Home() {
-  const [isMounted, setIsMounted] = useState<boolean>(false);
+  const isMounted = useSyncExternalStore(() => () => {}, () => true, () => false);
   const [pendingCount, setPendingCount] = useState<number>(0);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [isCameraActive, setIsCameraActive] = useState<boolean>(false);
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false); 
+  const [lastGpsStatus, setLastGpsStatus] = useState<string>('GPS ainda não utilizado');
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  const stopCamera = useCallback(() => {
+    if (videoRef.current && videoRef.current.srcObject) {
+      const stream = videoRef.current.srcObject as MediaStream;
+      stream.getTracks().forEach((track) => track.stop());
+      videoRef.current.srcObject = null;
+    }
+    setIsCameraActive(false);
+  }, []);
+
+  const getCoordinates = async (): Promise<{ latitude: number; longitude: number }> => {
+    const fallbackCoordinates = { latitude: 0.0, longitude: 0.0 };
+
+    try {
+      if (typeof navigator === 'undefined' || !navigator.geolocation) {
+        setLastGpsStatus('GPS indisponível - salvo com 0.0');
+        return fallbackCoordinates;
+      }
+
+      return await new Promise((resolve) => {
+        navigator.geolocation.getCurrentPosition(
+          ({ coords }) => {
+            setLastGpsStatus(
+              `GPS obtido: ${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}`
+            );
+            resolve({
+              latitude: coords.latitude,
+              longitude: coords.longitude,
+            });
+          },
+          () => {
+            setLastGpsStatus('GPS indisponível - salvo com 0.0');
+            resolve(fallbackCoordinates);
+          },
+          {
+            enableHighAccuracy: true,
+            timeout: 5000,
+            maximumAge: 0,
+          }
+        );
+      });
+    } catch {
+      setLastGpsStatus('GPS indisponível - salvo com 0.0');
+      return fallbackCoordinates;
+    }
+  };
 
   const refreshCount = async () => {
     try {
@@ -25,10 +72,11 @@ export default function Home() {
   };
 
   useEffect(() => {
-    setIsMounted(true);
-    refreshCount();
+    getPendingDetections()
+      .then((records) => setPendingCount(records.length))
+      .catch((error) => console.error('Erro ao ler banco local:', error));
     return () => stopCamera();
-  }, []);
+  }, [stopCamera]);
 
   const startCamera = async () => {
     try {
@@ -45,15 +93,6 @@ export default function Home() {
     }
   };
 
-  const stopCamera = () => {
-    if (videoRef.current && videoRef.current.srcObject) {
-      const stream = videoRef.current.srcObject as MediaStream;
-      stream.getTracks().forEach((track) => track.stop());
-      videoRef.current.srcObject = null;
-    }
-    setIsCameraActive(false);
-  };
-
   const handleCapture = async () => {
     if (!videoRef.current || !canvasRef.current) return;
 
@@ -68,16 +107,18 @@ export default function Home() {
       canvas.height = video.videoHeight;
       context.drawImage(video, 0, 0, canvas.width, canvas.height);
 
+      const coordinatesPromise = getCoordinates();
       const { pest_class, confidence } = await predictPest(canvas);
 
       const imageData = canvas.toDataURL('image/jpeg', 0.8);
+      const coordinates = await coordinatesPromise;
 
       await insertDetection({
         farm_id: 'a1b2c3d4-e5f6-7890-1234-567890abcdef',
         pest_class,
         confidence,
-        latitude: -9.6659,
-        longitude: -35.735,
+        latitude: coordinates.latitude,
+        longitude: coordinates.longitude,
         image_data: imageData,
       });
 
@@ -105,7 +146,7 @@ export default function Home() {
     <main className="min-h-screen bg-[#000000] text-[#BDBDBD] p-6 flex flex-col items-center justify-center font-sans">
       <div className="w-full max-w-md bg-[#1A1A1A] border border-[#2A2A2A] rounded-xl p-6 shadow-2xl flex flex-col items-center">
         <h1 className="text-2xl font-bold text-white mb-4 tracking-wide">
-          AgroEdge <span className="text-[#757575] text-sm">MVP</span>
+          AgroEdge
         </h1>
 
         <div
@@ -147,6 +188,9 @@ export default function Home() {
             </span>
           </p>
         </div>
+        <p className="w-full -mt-4 mb-6 text-center text-xs text-[#757575]" aria-live="polite">
+          {lastGpsStatus}
+        </p>
 
         <div className="w-full flex flex-col gap-3">
           {!isCameraActive ? (
