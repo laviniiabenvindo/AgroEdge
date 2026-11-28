@@ -41,6 +41,12 @@ DEBUG = os.getenv('DEBUG', 'True').lower() in ('true', '1', 't')
 
 ALLOWED_HOSTS = ['*']
 
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
+DOMAIN_NAME = os.getenv('DOMAIN_NAME')
+if DOMAIN_NAME:
+    CSRF_TRUSTED_ORIGINS = [f'https://{DOMAIN_NAME}', f'http://{DOMAIN_NAME}']
+
 
 # Application definition
 
