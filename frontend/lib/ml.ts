@@ -1,56 +1,58 @@
 import * as tf from '@tensorflow/tfjs';
 
-let model: tf.GraphModel | tf.LayersModel | null = null;
+const CLASSES = [
+  'ferrugem_asiatica',
+  'mancha_alvo',
+  'mosaico_dourado',
+  'saudavel',
+];
 
-export async function loadModel() {
-  if (model) return model;
-  
-  try {
-    throw new Error("Modelo real ausente. Inicializando fallback de simulação.");
-  } catch (error) {
-    console.warn(error);
-    return null; 
+let modelPromise: Promise<tf.GraphModel | null> | null = null;
+
+export function loadModel(): Promise<tf.GraphModel | null> {
+  if (!modelPromise) {
+    modelPromise = tf.loadGraphModel('/model/model.json').catch((error: unknown) => {
+      console.warn('Não foi possível carregar /model/model.json.', error);
+      return null;
+    });
   }
+
+  return modelPromise;
 }
 
 export async function predictPest(
   imageElement: HTMLImageElement | HTMLCanvasElement
 ): Promise<{ pest_class: string; confidence: number }> {
-  
-  await tf.ready(); 
+
+  await tf.ready();
   const loadedModel = await loadModel();
 
-
   if (!loadedModel) {
-    return new Promise((resolve) => {
-      setTimeout(() => {
-        const pragas = ['ferrugem_asiatica', 'mancha_alvo', 'saudavel', 'mosaico_dourado'];
-        const predicao = pragas[Math.floor(Math.random() * pragas.length)];
-        const precisao = parseFloat((Math.random() * (0.99 - 0.75) + 0.75).toFixed(2));
-        
-        resolve({ pest_class: predicao, confidence: precisao });
-      }, 600);
-    });
+    return { pest_class: 'modelo_nao_carregado', confidence: 0.0 };
   }
 
-  
   return tf.tidy(() => {
-    const tensor = tf.browser.fromPixels(imageElement)
+    const input = tf.browser.fromPixels(imageElement)
       .resizeNearestNeighbor([224, 224])
       .toFloat()
+      .div(255.0)
       .expandDims();
 
-    const normalized = tensor.div(tf.scalar(255.0));
+    const predictions = loadedModel.predict(input) as tf.Tensor;
+    const probabilities = predictions.dataSync();
+    let classIndex = 0;
+    let maxConfidence = probabilities[0];
 
-    const predictions = loadedModel.predict(normalized) as tf.Tensor;
-    const data = predictions.dataSync(); 
+    for (let index = 1; index < probabilities.length; index += 1) {
+      if (probabilities[index] > maxConfidence) {
+        maxConfidence = probabilities[index];
+        classIndex = index;
+      }
+    }
 
-    const maxConfidence = Math.max(...Array.from(data));
-    const classIndex = data.indexOf(maxConfidence);
-    
-    return { 
-      pest_class: `classe_${classIndex}`, 
-      confidence: maxConfidence 
+    return {
+      pest_class: CLASSES[classIndex] ?? 'modelo_nao_carregado',
+      confidence: maxConfidence,
     };
   });
 }

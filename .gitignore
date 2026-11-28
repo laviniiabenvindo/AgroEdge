@@ -8,6 +8,8 @@
 *.crt
 *.pfx
 
+.vscode/
+
 # Operating System
 .DS_Store
 Thumbs.db

@@ -91,4 +91,4 @@ ngrok http 3000
 - [ ] **Conteinerização:** Subir o `docker-compose` definitivo integrando Postgres, Gunicorn e deploy na nuvem.
 
 ---
-*Desenvolvido como prova de conceito (MVP) para soluções híbridas no Agronegócio.*
+*Desenvolvido como prova de conceito (MVP) para soluções híbridas no Agronegócio.*  
