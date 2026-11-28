@@ -78,6 +78,14 @@ ngrok http 3000
 ```
 *Acesse o link gerado pelo Ngrok no navegador do seu smartphone.*
 
+### 4. Executando com Docker Compose
+Na raiz do repositório, inicie os três serviços com:
+```bash
+docker compose up --build
+```
+
+O Compose inicia PostgreSQL, executa as migrações antes do Gunicorn e depois inicia o frontend. Configure `POSTGRES_DB`, `POSTGRES_USER` e `POSTGRES_PASSWORD` no ambiente antes de subir em produção; a URL do backend usada pelo frontend é `NEXT_PUBLIC_API_URL` e é incorporada durante o build, então alterá-la exige reconstruir o frontend.
+
 ---
 
 ## 🗺️ Próximos Passos (Roadmap)
@@ -85,10 +93,10 @@ ngrok http 3000
 - [x] Estruturação do Monorepo e API de Sync no Django.
 - [x] Configuração do IndexedDB e roteamento Offline-First no Next.js.
 - [x] Integração de Câmera nativa (HTML5) e prevenção de *Hydration Mismatch*.
-- [x] Integração do TensorFlow.js com simulação de inferência.
-- [ ] **Deploy de ML:** Converter modelo TFLite quantizado para formato Web (`model.json`) e carregar na pipeline de IA.
-- [ ] **Geolocalização:** Acoplar a API de Geolocation do navegador no momento da captura.
-- [ ] **Conteinerização:** Subir o `docker-compose` definitivo integrando Postgres, Gunicorn e deploy na nuvem.
+- [x] **Deploy da pipeline de ML:** Carregar o GraphModel com TensorFlow.js e executar inferência durante a captura.
+- [ ] **Artefato do modelo:** Disponibilizar o GraphModel (`model.json` e arquivos associados) em `frontend/public/model/`.
+- [x] **Geolocalização:** Obter latitude e longitude pela API do navegador e salvá-las junto à detecção.
+- [x] **Conteinerização:** Integrar Postgres, Gunicorn e frontend com Docker Compose.
 
 ---
 *Desenvolvido como prova de conceito (MVP) para soluções híbridas no Agronegócio.*  
