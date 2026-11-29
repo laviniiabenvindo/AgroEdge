@@ -1,102 +1,114 @@
 # 🌱 AgroEdge MVP - Offline-First Field Sync & Edge AI
 
-O **AgroEdge** é uma aplicação Full-Stack desenvolvida com foco no agronegócio, projetada para resolver um dos maiores desafios do trabalho em campo: a **falta de conectividade**. 
+O **AgroEdge** é uma aplicação Full-Stack desenvolvida com foco no agronegócio, projetada para resolver um dos maiores desafios do trabalho em campo: a **falta de conectividade**.
 
-Através de uma arquitetura *Offline-First* (PWA) aliada a *Edge AI* (Inteligência Artificial na Borda), o sistema permite que agrônomos utilizem a câmera do celular para detectar pragas em folhas através de visão computacional. Todos os dados e predições são salvos localmente e sincronizados em lote com a nuvem assim que a conexão com a internet é restabelecida.
+Através de uma arquitetura *Offline-First* (PWA) aliada a *Edge AI* (Inteligência Artificial na Borda), o sistema permite que agrônomos utilizem a câmera do celular para diagnosticar doenças em folhas de tomateiro (**Mancha Bacteriana**, **Pinta Preta**, **Requeima** ou **Folha Saudável**) diretamente no dispositivo. Todos os registros são armazenados localmente com geolocalização e sincronizados em lote com o servidor assim que a conexão é restabelecida.
 
 ---
 
 ## 🚀 Arquitetura e Fluxo de Dados
 
-A arquitetura foi desenhada para garantir **idempotência** e **consistência de dados**, utilizando UUIDs para evitar duplicidade durante flutuações de rede.
+A arquitetura foi desenhada para garantir **idempotência** e **consistência de dados**, utilizando UUIDs para evitar duplicidade durante flutuações de rede:
 
-1. **Captura (Edge):** O PWA acessa a câmera do dispositivo nativamente (HTML5).
-2. **Inferência (Edge AI):** O *frame* capturado é processado localmente na GPU do celular pelo **TensorFlow.js**, classificando a praga e gerando um índice de confiança (sem necessidade de internet).
-3. **Armazenamento Local:** O resultado da análise, juntamente com os metadados (timestamp, coordenadas) e a imagem em Base64, é armazenado no banco nativo do navegador (**IndexedDB**).
-4. **Sincronização (Batch Sync):** Quando o dispositivo recupera o sinal, o PWA varre a fila do IndexedDB e dispara um lote (POST) para o servidor.
-5. **Persistência (Cloud):** O backend recebe o lote, valida as transações de forma atômica e atualiza o banco relacional usando `update_or_create`.
+1. **Captura e Geolocalização (Edge):** O PWA acessa a câmera traseira (`getUserMedia`) e captura as coordenadas GPS do dispositivo (arredondadas em 6 casas decimais).
+2. **Inferência Local (Edge AI):** O *frame* capturado é processado no navegador pelo **TensorFlow.js** (`GraphModel`), com aceleração via WebGL e *fallback* automático para CPU, classificando a folha e calculando o percentual de confiança sem depender de internet.
+3. **Armazenamento Local (IndexedDB):** O diagnóstico, o timestamp, as coordenadas e o UUID único são salvos na fila persistente do navegador via **IndexedDB**.
+4. **Roteamento e Sincronização (Batch Sync):** Ao recuperar o sinal (ou acionar a sincronização manual), o frontend dispara os itens pendentes via rotas relativas (`/api/sync/`), roteadas pelo proxy reverso **Caddy**.
+5. **Persistência (Backend):** A API em Django REST Framework valida o lote de forma atômica, retorna respostas *Multi-Status (HTTP 207)* e persiste os registros no **PostgreSQL**.
 
 ---
 
 ## 🛠️ Tecnologias Utilizadas
 
-### Frontend (Aplicação Web PWA)
-*   **Framework:** Next.js (App Router) / React
-*   **Linguagem:** TypeScript
-*   **Estilização:** Tailwind CSS (Paleta tática escura p/ contraste em campo)
-*   **Armazenamento Offline:** IndexedDB (via pacote `idb`)
-*   **Machine Learning:** `@tensorflow/tfjs` (Edge Inference)
-*   **APIs Nativas:** HTML5 Camera (`getUserMedia`), Canvas API
+### Frontend (PWA & Edge AI)
+- **Framework:** Next.js (App Router) / React
+- **Linguagem:** TypeScript
+- **Estilização:** Tailwind CSS (interface de alto contraste para uso em campo)
+- **Armazenamento Offline:** IndexedDB (via `idb`)
+- **Machine Learning:** `@tensorflow/tfjs` (`GraphModel` com fallback WebGL → CPU)
+- **APIs Nativas:** HTML5 MediaDevices (`getUserMedia`) e Geolocation API
 
 ### Backend (API RESTful)
-*   **Framework:** Python / Django / Django REST Framework (DRF)
-*   **Banco de Dados:** PostgreSQL (SQLite para ambiente de dev local)
-*   **Segurança:** CORS configurado (`django-cors-headers`)
-*   **Design Pattern:** Views preparadas para *Multi-Status (HTTP 207)* em operações em lote.
+- **Framework:** Python / Django / Django REST Framework (DRF)
+- **Servidor WSGI:** Gunicorn
+- **Banco de Dados:** PostgreSQL
+- **Segurança & CORS:** `django-cors-headers`, `ALLOWED_HOSTS` e `CSRF_TRUSTED_ORIGINS` configuráveis via ambiente
+- **Design Pattern:** Endpoints preparados para *Multi-Status (HTTP 207)* em operações em lote
+
+### Infraestrutura & Proxy
+- **Conteinerização:** Docker & Docker Compose (`db`, `backend`, `frontend`, `caddy`)
+- **Proxy Reverso:** Caddy (unificando rotas `/api/*`, `/admin/*` e frontend na mesma origem)
 
 ---
 
 ## 💻 Como rodar o projeto localmente
 
-### 1. Configurando o Backend (Django)
-```bash
-# Entre na pasta do backend
-cd backend
+### 1. Executando com Docker Compose (Recomendado)
 
-# Crie e ative o ambiente virtual
+Na raiz do repositório, configure o arquivo `.env` com as variáveis do banco e da aplicação:
+
+```env
+POSTGRES_DB=agroedge
+POSTGRES_USER=agroedge_user
+POSTGRES_PASSWORD=sua_senha_segura
+ALLOWED_HOSTS=localhost,127.0.0.1,.trycloudflare.com
+CSRF_TRUSTED_ORIGINS=http://localhost,https://*.trycloudflare.com
+```
+
+Em seguida, suba os quatro serviços (`db`, `backend`, `frontend` e `caddy`):
+
+```bash
+docker compose up --build -d
+```
+
+- **Aplicação Web (via Caddy):** `http://localhost`
+- **Painel Administrativo Django:** `http://localhost/admin/`
+
+> **Nota:** Sempre que alterar variáveis `NEXT_PUBLIC_*` ou código do frontend, reconstrua o contêiner com `docker compose up --build -d frontend`.
+
+### 2. Testando no Celular via HTTPS (Cloudflare Tunnel)
+
+Como os navegadores móveis exigem contexto seguro (**HTTPS**) para liberar o acesso à câmera e ao GPS, utilize o Cloudflare Quick Tunnel apontando para a porta `80` do Caddy:
+
+```bash
+npx --yes cloudflared tunnel --url http://localhost:80
+```
+
+Abra a URL `https://...trycloudflare.com` exibida no terminal diretamente no navegador do smartphone. Como o tráfego passa pelo Caddy, tanto a interface quanto as rotas `/api/*` funcionam na mesma origem HTTPS.
+
+### 3. Executando sem Docker (Desenvolvimento Isolado)
+
+#### Backend (Django)
+```bash
+cd backend
 python -m venv venv
 source venv/bin/activate  # No Windows: venv\Scripts\activate
-
-# Instale as dependências
 pip install -r requirements.txt
-
-# Rode as migrações e inicie o servidor (Porta 8000)
 python manage.py migrate
 python manage.py runserver
 ```
 
-### 2. Configurando o Frontend (Next.js)
-Abra um novo terminal na raiz do projeto.
+#### Frontend (Next.js)
+Em outro terminal, na raiz do projeto:
 ```bash
-# Entre na pasta do frontend
 cd frontend
-
-# Crie o arquivo de variáveis de ambiente
-echo "NEXT_PUBLIC_API_URL=http://127.0.0.1:8000/api/sync/" > .env.local
-
-# Instale as dependências via Yarn (modo node-modules ativado)
+echo "NEXT_PUBLIC_API_URL=http://127.0.0.1:8000" > .env.local
 yarn install
-
-# Inicie o servidor de desenvolvimento (Porta 3000)
 yarn dev
 ```
 
-### 3. Testando no Celular (Opcional, via Ngrok)
-Como as APIs de câmera exigem um contexto seguro (HTTPS), utilize o Ngrok para gerar um túnel se quiser testar pelo celular:
-```bash
-ngrok http 3000
-```
-*Acesse o link gerado pelo Ngrok no navegador do seu smartphone.*
-
-### 4. Executando com Docker Compose
-Na raiz do repositório, inicie os três serviços com:
-```bash
-docker compose up --build
-```
-
-O Compose inicia PostgreSQL, executa as migrações antes do Gunicorn e depois inicia o frontend. Configure `POSTGRES_DB`, `POSTGRES_USER` e `POSTGRES_PASSWORD` no ambiente antes de subir em produção; a URL do backend usada pelo frontend é `NEXT_PUBLIC_API_URL` e é incorporada durante o build, então alterá-la exige reconstruir o frontend.
-
 ---
 
-## 🗺️ Próximos Passos (Roadmap)
+## 🗺️ Roadmap
 
-- [x] Estruturação do Monorepo e API de Sync no Django.
-- [x] Configuração do IndexedDB e roteamento Offline-First no Next.js.
-- [x] Integração de Câmera nativa (HTML5) e prevenção de *Hydration Mismatch*.
-- [x] **Deploy da pipeline de ML:** Carregar o GraphModel com TensorFlow.js e executar inferência durante a captura.
-- [ ] **Artefato do modelo:** Disponibilizar o GraphModel (`model.json` e arquivos associados) em `frontend/public/model/`.
-- [x] **Geolocalização:** Obter latitude e longitude pela API do navegador e salvá-las junto à detecção.
-- [x] **Conteinerização:** Integrar Postgres, Gunicorn e frontend com Docker Compose.
+- [x] Estruturação do Monorepo e API de Sync em lote (HTTP 207) no Django.
+- [x] Configuração do IndexedDB e fila Offline-First no Next.js.
+- [x] Integração nativa de Câmera (`getUserMedia`) com suporte mobile e prevenção de *Hydration Mismatch*.
+- [x] **Pipeline de Edge AI:** Carregamento do `GraphModel` com TensorFlow.js e fallback automático WebGL → CPU.
+- [x] **Artefatos do Modelo:** Disponibilização do `model.json` e shards binários em `frontend/public/model/`.
+- [x] **Geolocalização:** Captura de latitude e longitude com precisão de 6 casas decimais.
+- [x] **Conteinerização & Proxy Reverso:** Orquestração de PostgreSQL, Gunicorn, Next.js e Caddy via Docker Compose.
+- [ ] **Deploy em Nuvem:** Publicação do ambiente de produção com HTTPS gerenciado.
 
 ---
-*Desenvolvido como prova de conceito (MVP) para soluções híbridas no Agronegócio.*  
+*Desenvolvido como prova de conceito (MVP) para soluções híbridas no Agronegócio.*
