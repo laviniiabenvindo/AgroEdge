@@ -1,31 +1,76 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { insertDetection, getPendingDetections } from '../lib/db';
 import { syncOfflineData } from '../lib/sync';
-import { predictPest } from '../lib/ml'; 
+import { predictPest } from '../lib/ml';
+
+type PendingDetection = Awaited<ReturnType<typeof getPendingDetections>>[number];
+
+type DiagnosisResult = {
+  id: string;
+  pest_class: string;
+  confidence: number;
+  latitude: number;
+  longitude: number;
+  syncStatus: 'pending' | 'synced';
+};
+
+const formatClassName = (pestClass: string) => {
+  const classNames: Record<string, string> = {
+    mancha_bacteriana: 'Mancha Bacteriana',
+    pinta_preta: 'Pinta Preta',
+    requeima: 'Requeima',
+    saudavel: 'Folha Saudável',
+  };
+
+  return classNames[pestClass] ?? pestClass.replaceAll('_', ' ');
+};
 
 export default function Home() {
-  const isMounted = useSyncExternalStore(() => () => {}, () => true, () => false);
-  const [pendingCount, setPendingCount] = useState<number>(0);
+  const isMounted = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
+  const [pendingDetections, setPendingDetections] = useState<
+    PendingDetection[]
+  >([]);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [isCameraActive, setIsCameraActive] = useState<boolean>(false);
-  const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false); 
-  const [lastGpsStatus, setLastGpsStatus] = useState<string>('GPS ainda não utilizado');
+  const [stream, setStream] = useState<MediaStream | null>(null);
+  const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
+  const [lastGpsStatus, setLastGpsStatus] = useState<string>(
+    'GPS ainda não utilizado',
+  );
+  const [errorMessage, setErrorMessage] = useState<string>('');
+  const [syncMessage, setSyncMessage] = useState<string>('');
+  const [ultimoResultado, setUltimoResultado] =
+    useState<DiagnosisResult | null>(null);
+
+  const pendingCount = pendingDetections.length;
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   const stopCamera = useCallback(() => {
-    if (videoRef.current && videoRef.current.srcObject) {
-      const stream = videoRef.current.srcObject as MediaStream;
+    if (stream) {
       stream.getTracks().forEach((track) => track.stop());
-      videoRef.current.srcObject = null;
     }
+    setStream(null);
     setIsCameraActive(false);
-  }, []);
+  }, [stream]);
 
-  const getCoordinates = async (): Promise<{ latitude: number; longitude: number }> => {
+  const getCoordinates = async (): Promise<{
+    latitude: number;
+    longitude: number;
+  }> => {
     const fallbackCoordinates = { latitude: 0.0, longitude: 0.0 };
 
     try {
@@ -38,7 +83,7 @@ export default function Home() {
         navigator.geolocation.getCurrentPosition(
           ({ coords }) => {
             setLastGpsStatus(
-              `GPS obtido: ${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}`
+              `GPS obtido: ${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}`,
             );
             resolve({
               latitude: coords.latitude,
@@ -53,7 +98,7 @@ export default function Home() {
             enableHighAccuracy: true,
             timeout: 5000,
             maximumAge: 0,
-          }
+          },
         );
       });
     } catch {
@@ -62,47 +107,103 @@ export default function Home() {
     }
   };
 
-  const refreshCount = async () => {
-    try {
-      const records = await getPendingDetections();
-      setPendingCount(records.length);
-    } catch (error) {
-      console.error('Erro ao ler banco local:', error);
-    }
+  const refreshPendingDetections = async () => {
+    const records = await getPendingDetections();
+    setPendingDetections(records);
+    return records;
   };
 
   useEffect(() => {
     getPendingDetections()
-      .then((records) => setPendingCount(records.length))
+      .then(setPendingDetections)
       .catch((error) => console.error('Erro ao ler banco local:', error));
-    return () => stopCamera();
-  }, [stopCamera]);
+  }, []);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !stream) return;
+
+    video.srcObject = stream;
+    video.muted = true;
+    video.playsInline = true;
+    let cancelled = false;
+
+    const playVideo = async () => {
+      try {
+        await video.play();
+      } catch (error) {
+        if (cancelled) return;
+        console.error('Erro ao iniciar reprodução da câmera:', error);
+        setErrorMessage('Não foi possível iniciar a reprodução da câmera.');
+        stream.getTracks().forEach((track) => track.stop());
+        setStream(null);
+        setIsCameraActive(false);
+      }
+    };
+
+    void playVideo();
+
+    return () => {
+      cancelled = true;
+      video.pause();
+      if (video.srcObject === stream) {
+        video.srcObject = null;
+      }
+      stream.getTracks().forEach((track) => track.stop());
+    };
+  }, [stream]);
 
   const startCamera = async () => {
+    setErrorMessage('');
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment' },
+        video: { facingMode: { ideal: 'environment' } },
+        audio: false,
       });
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
+      if (!stream || stream.getVideoTracks().length === 0) {
+        stream?.getTracks().forEach((track) => track.stop());
+        throw new Error('Nenhuma câmera disponível foi encontrada.');
       }
+      setStream(stream);
       setIsCameraActive(true);
-    } catch (err) {
-      console.error('Erro ao acessar a câmera:', err);
-      alert('Não foi possível acessar a câmera. Verifique as permissões.');
+    } catch (error) {
+      console.error('Erro ao acessar a câmera:', error);
+      const message =
+        error instanceof Error
+          ? `Erro ao acessar a câmera: ${error.message}`
+          : 'Não foi possível acessar a câmera. Verifique as permissões.';
+      setErrorMessage(message);
     }
   };
 
   const handleCapture = async () => {
-    if (!videoRef.current || !canvasRef.current) return;
+    setErrorMessage('');
+    setIsAnalyzing(true);
 
-    setIsAnalyzing(true); 
+    try {
+      if (!videoRef.current || !canvasRef.current) {
+        throw new Error(
+          'Os elementos de câmera ou captura não estão disponíveis.',
+        );
+      }
 
-    const video = videoRef.current;
-    const canvas = canvasRef.current;
-    const context = canvas.getContext('2d');
+      const video = videoRef.current;
+      const canvas = canvasRef.current;
+      const context = canvas.getContext('2d');
 
-    if (context) {
+      if (!context) {
+        throw new Error(
+          'Não foi possível inicializar o contexto de captura da imagem.',
+        );
+      }
+      if (
+        video.readyState < 2 ||
+        video.videoWidth === 0 ||
+        video.videoHeight === 0
+      ) {
+        throw new Error('A câmera ainda não forneceu uma imagem válida.');
+      }
+
       canvas.width = video.videoWidth;
       canvas.height = video.videoHeight;
       context.drawImage(video, 0, 0, canvas.width, canvas.height);
@@ -112,30 +213,83 @@ export default function Home() {
 
       const imageData = canvas.toDataURL('image/jpeg', 0.8);
       const coordinates = await coordinatesPromise;
+      const roundedCoordinates = {
+        latitude: Number(Number(coordinates.latitude).toFixed(6)),
+        longitude: Number(Number(coordinates.longitude).toFixed(6)),
+      };
 
-      await insertDetection({
+      const id = await insertDetection({
         farm_id: 'a1b2c3d4-e5f6-7890-1234-567890abcdef',
         pest_class,
         confidence,
-        latitude: coordinates.latitude,
-        longitude: coordinates.longitude,
+        latitude: roundedCoordinates.latitude,
+        longitude: roundedCoordinates.longitude,
         image_data: imageData,
       });
 
-      await refreshCount();
+      setUltimoResultado({
+        id,
+        pest_class,
+        confidence,
+        latitude: roundedCoordinates.latitude,
+        longitude: roundedCoordinates.longitude,
+        syncStatus: 'pending',
+      });
+      setSyncMessage('');
+      await refreshPendingDetections();
       stopCamera();
+    } catch (error) {
+      console.error('Erro durante captura ou análise:', error);
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Ocorreu um erro inesperado durante a captura e análise.';
+      setErrorMessage(message);
+    } finally {
+      setIsAnalyzing(false);
     }
-
-    setIsAnalyzing(false); 
   };
 
   const handleSync = async () => {
     if (pendingCount === 0) return;
 
     setIsSyncing(true);
-    await syncOfflineData();
-    await refreshCount();
-    setIsSyncing(false);
+    setErrorMessage('');
+    setSyncMessage('');
+
+    try {
+      const { syncedIds, errors } = await syncOfflineData();
+      const remainingRecords = await refreshPendingDetections();
+
+      if (ultimoResultado && syncedIds.includes(ultimoResultado.id)) {
+        setUltimoResultado({ ...ultimoResultado, syncStatus: 'synced' });
+      }
+
+      if (errors) {
+        setErrorMessage(
+          `Falha de validação no servidor para alguns itens: ${errors}`,
+        );
+      }
+
+      setSyncMessage(
+        remainingRecords.length === 0
+          ? 'Sincronização concluída: fila zerada.'
+          : `Sincronização parcial: ${remainingRecords.length} ${
+              remainingRecords.length === 1
+                ? 'item permanece'
+                : 'itens permanecem'
+            } na fila.`,
+      );
+    } catch (error) {
+      console.error('Erro ao sincronizar dados:', error);
+      const details =
+        error instanceof Error ? ` ${error.message}` : '';
+      setErrorMessage(
+        `Não foi possível concluir a sincronização. Os itens continuam salvos localmente.${details}`,
+      );
+    } finally {
+      setIsSyncing(false);
+    }
   };
 
   if (!isMounted) {
@@ -149,19 +303,30 @@ export default function Home() {
           AgroEdge
         </h1>
 
+        {errorMessage && (
+          <div
+            role="alert"
+            className="w-full mb-4 rounded-lg border border-red-700 bg-red-950 px-4 py-3 text-sm text-red-200"
+          >
+            {errorMessage}
+          </div>
+        )}
+
         <div
           className="w-full bg-[#000000] rounded-lg overflow-hidden border border-[#424242] mb-6 flex flex-col items-center justify-center relative"
           style={{ minHeight: '250px' }}
         >
-          {isCameraActive ? (
-            <video
-              ref={videoRef}
-              autoPlay
-              playsInline
-              className="w-full h-full object-cover"
-            />
-          ) : (
-            <div className="text-[#757575] flex flex-col items-center">
+          <video
+            ref={videoRef}
+            autoPlay
+            playsInline
+            muted
+            className={`absolute inset-0 w-full h-full object-cover ${
+              isCameraActive ? '' : 'opacity-0 pointer-events-none'
+            }`}
+          />
+          {!isCameraActive && (
+            <div className="absolute inset-0 text-[#757575] flex flex-col items-center justify-center">
               <span className="text-4xl mb-2">📸</span>
               <p>Câmera Inativa</p>
             </div>
@@ -176,19 +341,86 @@ export default function Home() {
           )}
         </div>
 
-        <div className="mb-6 flex flex-col items-center w-full bg-[#2A2A2A] rounded-lg p-3">
-          <p className="text-white font-medium">
-            Fila de Envio:{' '}
-            <span
-              className={
-                pendingCount > 0 ? 'text-orange-400' : 'text-green-400'
-              }
+        {ultimoResultado && (
+          <section className="w-full mb-6 rounded-lg border border-[#424242] bg-[#2A2A2A] p-4">
+            <h2 className="mb-3 text-lg font-semibold text-white">
+              Último Diagnóstico
+            </h2>
+            <div className="flex items-center justify-between gap-3">
+              <span
+                className={`rounded-full px-3 py-1 text-sm font-medium ${
+                  ultimoResultado.pest_class === 'saudavel'
+                    ? 'bg-green-900 text-green-200'
+                    : ultimoResultado.pest_class === 'requeima'
+                      ? 'bg-amber-900 text-amber-200'
+                      : 'bg-red-900 text-red-200'
+                }`}
+              >
+                {formatClassName(ultimoResultado.pest_class)}
+              </span>
+              <span className="text-sm text-white">
+                {(ultimoResultado.confidence * 100).toFixed(1)}% confiança
+              </span>
+            </div>
+            <p className="mt-3 text-sm text-[#BDBDBD]">
+              GPS: {ultimoResultado.latitude.toFixed(5)},{' '}
+              {ultimoResultado.longitude.toFixed(5)}
+            </p>
+            <p
+              className={`mt-1 text-sm ${
+                ultimoResultado.syncStatus === 'synced'
+                  ? 'text-green-400'
+                  : 'text-orange-300'
+              }`}
             >
-              {pendingCount}
-            </span>
+              {ultimoResultado.syncStatus === 'synced'
+                ? 'Sincronizado'
+                : 'Aguardando sincronização'}
+            </p>
+          </section>
+        )}
+
+        <section className="mb-6 w-full rounded-lg bg-[#2A2A2A] p-4">
+          <h2 className="mb-3 font-medium text-white">
+            {pendingCount > 0
+              ? `Fila de Envio: ${pendingCount} ${
+                  pendingCount === 1 ? 'pendente' : 'pendentes'
+                }`
+              : 'Nenhum item pendente'}
+          </h2>
+          {pendingDetections.length > 0 && (
+            <ul className="space-y-3">
+              {pendingDetections.map((detection) => (
+                <li
+                  key={detection.id}
+                  className="rounded-md border border-[#424242] p-3 text-sm"
+                >
+                  <p className="font-medium text-white">
+                    {formatClassName(detection.pest_class)}
+                  </p>
+                  <p className="mt-1">
+                    Confiança: {(detection.confidence * 100).toFixed(1)}%
+                  </p>
+                  <p className="text-xs text-[#9E9E9E]">
+                    {new Date(detection.created_at).toLocaleString('pt-BR')}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        {syncMessage && (
+          <p
+            className="w-full -mt-4 mb-6 text-center text-sm text-green-300"
+            role="status"
+          >
+            {syncMessage}
           </p>
-        </div>
-        <p className="w-full -mt-4 mb-6 text-center text-xs text-[#757575]" aria-live="polite">
+        )}
+        <p
+          className="w-full -mt-4 mb-6 text-center text-xs text-[#757575]"
+          aria-live="polite"
+        >
           {lastGpsStatus}
         </p>
 

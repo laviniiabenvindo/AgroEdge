@@ -1,4 +1,8 @@
-{$DOMAIN_NAME:localhost} {
+{
+	auto_https off
+}
+
+:80 {
 	@backend path /api/* /admin/*
 	reverse_proxy @backend backend:8000
 
