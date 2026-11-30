@@ -1,8 +1,18 @@
-# 🌱 AgroEdge MVP - Offline-First Field Sync & Edge AI
+# 🌱 agroedge - Offline-First Field Sync & Edge AI
 
 O **AgroEdge** é uma aplicação Full-Stack desenvolvida com foco no agronegócio, projetada para resolver um dos maiores desafios do trabalho em campo: a **falta de conectividade**.
 
 Através de uma arquitetura *Offline-First* (PWA) aliada a *Edge AI* (Inteligência Artificial na Borda), o sistema permite que agrônomos utilizem a câmera do celular para diagnosticar doenças em folhas de tomateiro (**Mancha Bacteriana**, **Pinta Preta**, **Requeima** ou **Folha Saudável**) diretamente no dispositivo. Todos os registros são armazenados localmente com geolocalização e sincronizados em lote com o servidor assim que a conexão é restabelecida.
+
+---
+
+## 🌐 Ambiente de Produção
+
+- **Aplicação Web (Vercel):** https://agroedgesync.vercel.app
+- **API REST (Render):** https://agroedge-8ixm.onrender.com/api/
+- **Painel Administrativo (Django Admin):** https://agroedge-8ixm.onrender.com/admin/
+
+> **Nota sobre o servidor:** O backend está hospedado no plano gratuito do Render e entra em hibernação após 15 minutos de inatividade. Na primeira sincronização após um período sem uso, a requisição inicial pode levar cerca de 50 segundos até a instância reiniciar.
 
 ---
 
@@ -18,7 +28,7 @@ A arquitetura foi desenhada para garantir **idempotência** e **consistência de
 
 ---
 
-## 🛠️ Tecnologias Utilizadas
+## 🛠️ Tecnologias Utilizadas  
 
 ### Frontend (PWA & Edge AI)
 - **Framework:** Next.js (App Router) / React
@@ -30,14 +40,15 @@ A arquitetura foi desenhada para garantir **idempotência** e **consistência de
 
 ### Backend (API RESTful)
 - **Framework:** Python / Django / Django REST Framework (DRF)
-- **Servidor WSGI:** Gunicorn
-- **Banco de Dados:** PostgreSQL
+- **Servidor WSGI & Estáticos:** Gunicorn + WhiteNoise
+- **Banco de Dados:** PostgreSQL (Neon em produção com `sslmode=require`)
 - **Segurança & CORS:** `django-cors-headers`, `ALLOWED_HOSTS` e `CSRF_TRUSTED_ORIGINS` configuráveis via ambiente
 - **Design Pattern:** Endpoints preparados para *Multi-Status (HTTP 207)* em operações em lote
 
-### Infraestrutura & Proxy
-- **Conteinerização:** Docker & Docker Compose (`db`, `backend`, `frontend`, `caddy`)
-- **Proxy Reverso:** Caddy (unificando rotas `/api/*`, `/admin/*` e frontend na mesma origem)
+### Nuvem, Conteinerização & Proxy
+- **Deploy em Produção:** Vercel (Frontend), Render (Backend API & Admin) e Neon (PostgreSQL gerenciado)
+- **Ambiente Local:** Docker & Docker Compose (`db`, `backend`, `frontend`, `caddy`)
+- **Proxy Reverso Local:** Caddy (unificando rotas `/api/*`, `/admin/*` e frontend na mesma origem)
 
 ---
 
@@ -108,7 +119,7 @@ yarn dev
 - [x] **Artefatos do Modelo:** Disponibilização do `model.json` e shards binários em `frontend/public/model/`.
 - [x] **Geolocalização:** Captura de latitude e longitude com precisão de 6 casas decimais.
 - [x] **Conteinerização & Proxy Reverso:** Orquestração de PostgreSQL, Gunicorn, Next.js e Caddy via Docker Compose.
-- [ ] **Deploy em Nuvem:** Publicação do ambiente de produção com HTTPS gerenciado.
+- [x] **Deploy em Nuvem:** Publicação do ambiente de produção com HTTPS gerenciado.
 
 ---
 *Desenvolvido como prova de conceito (MVP) para soluções híbridas no Agronegócio.*
