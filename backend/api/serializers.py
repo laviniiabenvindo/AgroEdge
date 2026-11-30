@@ -7,3 +7,20 @@ class PestDetectionSerializer(serializers.ModelSerializer):
     class Meta:
         model = PestDetection
         fields = '__all__'
+
+class PestDetectionMapSerializer(serializers.ModelSerializer):
+    latitude = serializers.FloatField()
+    longitude = serializers.FloatField()
+    confidence = serializers.FloatField()
+
+    class Meta:
+        model = PestDetection
+        fields = [
+            "id",
+            "farm_id",  
+            "pest_class",
+            "confidence",
+            "latitude",
+            "longitude",
+            "created_at",
+        ]        

@@ -5,6 +5,7 @@ from django.db import transaction
 from .models import PestDetection
 from .serializers import PestDetectionSerializer
 from django.http import JsonResponse
+from .serializers import PestDetectionMapSerializer
 
 class OfflineSyncView(APIView):
     
@@ -34,3 +35,18 @@ class OfflineSyncView(APIView):
 
 def health_check(request):
     return JsonResponse({"status": "ok"})
+
+@api_view(["GET"])
+def list_detections(request):
+    queryset = PestDetection.objects.filter(
+        is_active=True,
+        latitude__isnull=False,
+        longitude__isnull=False,
+    ).order_by("-created_at")
+
+    pest_class = request.query_params.get("pest_class")
+    if pest_class and pest_class != "all":
+        queryset = queryset.filter(pest_class=pest_class)
+
+    serializer = PestDetectionMapSerializer(queryset, many=True)
+    return Response(serializer.data)
