@@ -7,6 +7,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import Link from 'next/link';
 import { insertDetection, getPendingDetections } from '../lib/db';
 import { syncOfflineData } from '../lib/sync';
 import { predictPest } from '../lib/ml';
@@ -299,9 +300,17 @@ export default function Home() {
   return (
     <main className="min-h-screen bg-[#000000] text-[#BDBDBD] p-6 flex flex-col items-center justify-center font-sans">
       <div className="w-full max-w-md bg-[#1A1A1A] border border-[#2A2A2A] rounded-xl p-6 shadow-2xl flex flex-col items-center">
-        <h1 className="text-2xl font-bold text-white mb-4 tracking-wide">
-          AgroEdge
-        </h1>
+        <header className="mb-4 flex w-full items-center justify-between gap-3">
+          <h1 className="text-2xl font-bold tracking-wide text-white">
+            AgroEdge
+          </h1>
+          <Link
+            href="/mapa"
+            className="rounded-md px-2 py-1 text-right text-xs font-medium text-green-300 transition-colors hover:text-green-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-400"
+          >
+            Ver Mapa de Incidência
+          </Link>
+        </header>
 
         {errorMessage && (
           <div
