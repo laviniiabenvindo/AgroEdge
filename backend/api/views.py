@@ -4,6 +4,7 @@ from rest_framework import status
 from django.db import transaction
 from .models import PestDetection
 from .serializers import PestDetectionSerializer
+from django.http import JsonResponse
 
 class OfflineSyncView(APIView):
     
@@ -30,3 +31,6 @@ class OfflineSyncView(APIView):
             return Response({"synced": synced_ids, "errors": errors}, status=status.HTTP_207_MULTI_STATUS)
             
         return Response({"synced": synced_ids}, status=status.HTTP_200_OK)
+
+def health_check(request):
+    return JsonResponse({"status": "ok"})
