@@ -1,4 +1,4 @@
-const CACHE_NAME = "agroedge-offline-v1";
+const CACHE_NAME = "agroedge-offline-v2";
 const CORE_ASSETS = ["/"];
 
 self.addEventListener("install", (event) => {
@@ -76,7 +76,14 @@ self.addEventListener("fetch", (event) => {
           if (cachedPage) {
             return cachedPage;
           }
-          return (await caches.match("/")) || Response.error();
+          const cachedHome = await caches.match("/");
+          if (cachedHome) {
+            return cachedHome;
+          }
+          return new Response("Offline — recarregue assim que houver sinal.", {
+            status: 503,
+            headers: { "Content-Type": "text/plain; charset=utf-8" },
+          });
         }),
     );
   }

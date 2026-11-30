@@ -306,6 +306,7 @@ export default function Home() {
           </h1>
           <Link
             href="/mapa"
+            prefetch={false}
             className="rounded-md px-2 py-1 text-right text-xs font-medium text-green-300 transition-colors hover:text-green-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-400"
           >
             Ver Mapa de Incidência
