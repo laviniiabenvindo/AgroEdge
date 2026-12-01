@@ -5,7 +5,7 @@ from django.db import models
 class PestDetection(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     
-    farm_id = models.UUIDField(db_index=True)
+    farm_id = models.CharField(max_length=150, db_index=True)
     
     pest_class = models.CharField(max_length=100)
     confidence = models.FloatField()

@@ -8,9 +8,17 @@ import {
   useSyncExternalStore,
 } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { insertDetection, getPendingDetections } from '../lib/db';
 import { syncOfflineData } from '../lib/sync';
 import { predictPest } from '../lib/ml';
+import {
+  AUTH_EXPIRED_EVENT,
+  clearAuth,
+  getAccessToken,
+  getRefreshToken,
+  getUsername,
+} from '../lib/auth';
 
 type PendingDetection = Awaited<ReturnType<typeof getPendingDetections>>[number];
 
@@ -35,6 +43,7 @@ const formatClassName = (pestClass: string) => {
 };
 
 export default function Home() {
+  const router = useRouter();
   const isMounted = useSyncExternalStore(
     () => () => {},
     () => true,
@@ -43,6 +52,8 @@ export default function Home() {
   const [pendingDetections, setPendingDetections] = useState<
     PendingDetection[]
   >([]);
+  const [isAuthReady, setIsAuthReady] = useState(false);
+  const [username, setUsername] = useState('');
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [isCameraActive, setIsCameraActive] = useState<boolean>(false);
   const [stream, setStream] = useState<MediaStream | null>(null);
@@ -115,10 +126,28 @@ export default function Home() {
   };
 
   useEffect(() => {
+    const handleAuthExpired = () => router.replace('/login');
+    window.addEventListener(AUTH_EXPIRED_EVENT, handleAuthExpired);
+
+    if (!getAccessToken() || !getRefreshToken()) {
+      router.replace('/login');
+    } else {
+      void Promise.resolve().then(() => {
+        setUsername(getUsername() ?? '');
+        setIsAuthReady(true);
+      });
+    }
+
+    return () =>
+      window.removeEventListener(AUTH_EXPIRED_EVENT, handleAuthExpired);
+  }, [router]);
+
+  useEffect(() => {
+    if (!isAuthReady) return;
     getPendingDetections()
       .then(setPendingDetections)
       .catch((error) => console.error('Erro ao ler banco local:', error));
-  }, []);
+  }, [isAuthReady]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -220,7 +249,7 @@ export default function Home() {
       };
 
       const id = await insertDetection({
-        farm_id: 'a1b2c3d4-e5f6-7890-1234-567890abcdef',
+        farm_id: username,
         pest_class,
         confidence,
         latitude: roundedCoordinates.latitude,
@@ -296,6 +325,9 @@ export default function Home() {
   if (!isMounted) {
     return <main className="min-h-screen bg-[#000000]"></main>;
   }
+  if (!isAuthReady) {
+    return <main className="min-h-screen bg-[#000000]"></main>;
+  }
 
   return (
     <main className="min-h-screen bg-[#000000] text-[#BDBDBD] p-6 flex flex-col items-center justify-center font-sans">
@@ -311,6 +343,19 @@ export default function Home() {
           >
             Ver Mapa de Incidência
           </Link>
+          <div className="flex items-center gap-2 text-xs">
+            <span className="text-[#9E9E9E]">{username}</span>
+            <button
+              type="button"
+              onClick={() => {
+                clearAuth();
+                router.replace('/login');
+              }}
+              className="rounded border border-[#424242] px-2 py-1 text-[#BDBDBD] transition-colors hover:border-red-700 hover:text-red-300"
+            >
+              Sair
+            </button>
+          </div>
         </header>
 
         {errorMessage && (

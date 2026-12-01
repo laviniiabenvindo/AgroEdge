@@ -1,5 +1,5 @@
-const CACHE_NAME = "agroedge-offline-v2";
-const CORE_ASSETS = ["/"];
+const CACHE_NAME = "agroedge-offline-v3";
+const CORE_ASSETS = ["/", "/login"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

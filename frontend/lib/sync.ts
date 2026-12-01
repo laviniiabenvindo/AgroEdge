@@ -1,13 +1,7 @@
 import { getPendingDetections, markAsSynced } from './db';
+import { authFetch, getApiUrl } from './auth';
 
-const configuredApiUrl = process.env.NEXT_PUBLIC_API_URL ?? '';
-const API_BASE_URL =
-  !configuredApiUrl || /localhost|127\.0\.0\.1/i.test(configuredApiUrl)
-    ? ''
-    : configuredApiUrl
-        .replace(/\/api\/sync\/?$/i, '')
-        .replace(/\/+$/, '');
-const API_URL = `${API_BASE_URL}/api/sync/`;
+const API_URL = getApiUrl('/api/sync/');
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -26,7 +20,7 @@ export async function syncOfflineData(): Promise<{
 
   console.log(`Iniciando sincronização de ${pendingRecords.length} registros...`);
 
-  const response = await fetch(API_URL, {
+  const response = await authFetch(API_URL, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

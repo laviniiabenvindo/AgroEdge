@@ -2,8 +2,16 @@
 
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import type { PestDetection } from '@/components/PestMap';
+import {
+  AUTH_EXPIRED_EVENT,
+  authFetch,
+  getAccessToken,
+  getApiUrl,
+  getRefreshToken,
+} from '@/lib/auth';
 
 const PestMap = dynamic(() => import('@/components/PestMap'), {
   ssr: false,
@@ -17,14 +25,7 @@ const PestMap = dynamic(() => import('@/components/PestMap'), {
   ),
 });
 
-const configuredApiUrl = process.env.NEXT_PUBLIC_API_URL ?? '';
-const API_BASE_URL =
-  !configuredApiUrl || /localhost|127\.0\.0\.1/i.test(configuredApiUrl)
-    ? ''
-    : configuredApiUrl
-        .replace(/\/api\/sync\/?$/i, '')
-        .replace(/\/+$/, '');
-const API_URL = `${API_BASE_URL}/api/detections/`;
+const API_URL = getApiUrl('/api/detections/');
 
 const FILTERS = [
   { value: 'all', label: 'Todas' },
@@ -77,6 +78,7 @@ function parseDetections(payload: unknown): PestDetection[] {
 }
 
 export default function MapaPage() {
+  const router = useRouter();
   const [detections, setDetections] = useState<PestDetection[]>([]);
   const [selectedFilter, setSelectedFilter] =
     useState<(typeof FILTERS)[number]['value']>('all');
@@ -86,13 +88,25 @@ export default function MapaPage() {
 
   useEffect(() => {
     const controller = new AbortController();
+    const handleAuthExpired = () => router.replace('/login');
+    window.addEventListener(AUTH_EXPIRED_EVENT, handleAuthExpired);
+
+    if (!getAccessToken() || !getRefreshToken()) {
+      router.replace('/login');
+      return () => {
+        controller.abort();
+        window.removeEventListener(AUTH_EXPIRED_EVENT, handleAuthExpired);
+      };
+    }
 
     async function loadDetections() {
       setIsLoading(true);
       setErrorMessage('');
 
       try {
-        const response = await fetch(API_URL, { signal: controller.signal });
+        const response = await authFetch(API_URL, {
+          signal: controller.signal,
+        });
         if (!response.ok) {
           throw new Error(`O servidor respondeu com HTTP ${response.status}.`);
         }
@@ -113,8 +127,11 @@ export default function MapaPage() {
     }
 
     void loadDetections();
-    return () => controller.abort();
-  }, [retryCount]);
+    return () => {
+      controller.abort();
+      window.removeEventListener(AUTH_EXPIRED_EVENT, handleAuthExpired);
+    };
+  }, [retryCount, router]);
 
   const filteredDetections =
     selectedFilter === 'all'
