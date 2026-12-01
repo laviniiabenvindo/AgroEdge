@@ -1,4 +1,5 @@
 import uuid
+from django.conf import settings
 from django.db import models
 
 class PestDetection(models.Model):
@@ -18,6 +19,14 @@ class PestDetection(models.Model):
     created_at = models.DateTimeField() 
     updated_at = models.DateTimeField(auto_now=True)
     is_active = models.BooleanField(default=True)
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="detections",
+        null=True,
+        blank=True,
+    )
 
     class Meta:
         db_table = 'pest_detections'
