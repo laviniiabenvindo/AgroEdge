@@ -15,6 +15,7 @@ class PestDetection(models.Model):
     
    
     image = models.ImageField(upload_to='detections/', null=True, blank=True)
+    image_url = models.URLField(max_length=500, null=True, blank=True)
     
     created_at = models.DateTimeField() 
     updated_at = models.DateTimeField(auto_now=True)

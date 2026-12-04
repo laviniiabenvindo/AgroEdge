@@ -22,5 +22,6 @@ class PestDetectionMapSerializer(serializers.ModelSerializer):
             "confidence",
             "latitude",
             "longitude",
+            "image_url",
             "created_at",
         ]        

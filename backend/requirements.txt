@@ -10,3 +10,4 @@ tzdata==2026.6
 gunicorn==23.0.0
 whitenoise
 djangorestframework-simplejwt
+supabase

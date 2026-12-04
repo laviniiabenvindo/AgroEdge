@@ -1,43 +1,68 @@
-from rest_framework.views import APIView
-from rest_framework.decorators import api_view, permission_classes
-from rest_framework.response import Response
-from rest_framework import status
-from django.db import transaction
-from .models import PestDetection
-from .serializers import PestDetectionSerializer
-from django.http import JsonResponse
-from .serializers import PestDetectionMapSerializer
 from django.contrib.auth.models import User
+from django.db import transaction
+from rest_framework import status
+from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from .models import PestDetection
+from .serializers import PestDetectionMapSerializer, PestDetectionSerializer
+from .storage import upload_detection_image
+
 
 class OfflineSyncView(APIView):
-    
+
     def post(self, request):
         data_list = request.data if isinstance(request.data, list) else [request.data]
         synced_ids = []
         errors = []
+        model_fields = {f.name for f in PestDetection._meta.get_fields()}
+
         with transaction.atomic():
             for item in data_list:
                 serializer = PestDetectionSerializer(data=item)
-                
+
                 if serializer.is_valid():
                     validated_data = serializer.validated_data
-                    detection_id = validated_data.pop('id')
-                    
+                    detection_id = validated_data.pop("id")
+
+                    image_base64 = (
+                        validated_data.pop("image", None)
+                        or validated_data.pop("image_base64", None)
+                        or item.get("image")
+                        or item.get("image_base64")
+                    )
+                    if image_base64:
+                        image_url = upload_detection_image(
+                            image_base64,
+                            f"{request.user.username}/{detection_id}.jpg",
+                        )
+                        if image_url:
+                            validated_data["image_url"] = image_url
+
+                    if "image" in model_fields:
+                        validated_data["image"] = ""
+
+                    if "user" in model_fields:
+                        validated_data["user"] = request.user
+
                     obj, created = PestDetection.objects.update_or_create(
                         id=detection_id,
-                        defaults=validated_data
+                        defaults=validated_data,
                     )
                     synced_ids.append(str(obj.id))
                 else:
                     errors.append({"id": item.get("id"), "errors": serializer.errors})
+
         if errors:
-            return Response({"synced": synced_ids, "errors": errors}, status=status.HTTP_207_MULTI_STATUS)
-            
+            return Response(
+                {"synced": synced_ids, "errors": errors},
+                status=status.HTTP_207_MULTI_STATUS,
+            )
+
         return Response({"synced": synced_ids}, status=status.HTTP_200_OK)
 
-def health_check(request):
-    return JsonResponse({"status": "ok"})
 
 @api_view(["GET"])
 def list_detections(request):
@@ -54,10 +79,12 @@ def list_detections(request):
     serializer = PestDetectionMapSerializer(queryset, many=True)
     return Response(serializer.data)
 
+
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def health_check(request):
     return Response({"status": "ok"})
+
 
 @api_view(["POST"])
 @permission_classes([AllowAny])
@@ -75,4 +102,7 @@ def register_user(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
     user = User.objects.create_user(username=username, password=password)
-    return Response({"id": user.id, "username": user.username}, status=status.HTTP_201_CREATED)
+    return Response(
+        {"id": user.id, "username": user.username},
+        status=status.HTTP_201_CREATED,
+    )
