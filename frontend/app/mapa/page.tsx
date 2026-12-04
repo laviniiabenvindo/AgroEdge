@@ -72,6 +72,7 @@ function parseDetections(payload: unknown): PestDetection[] {
         latitude,
         longitude,
         created_at: item.created_at,
+        image_url: typeof item.image_url === 'string' ? item.image_url : null,
       },
     ];
   });

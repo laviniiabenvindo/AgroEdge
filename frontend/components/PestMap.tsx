@@ -12,6 +12,7 @@ export type PestDetection = {
   latitude: number | string;
   longitude: number | string;
   created_at: string;
+  image_url?: string | null;
 };
 
 const FALLBACK_CENTER: [number, number] = [-9.5565, -35.7235];
@@ -113,6 +114,18 @@ export default function PestMap({ detections }: { detections: PestDetection[] })
               <p>
                 {new Date(item.created_at).toLocaleString('pt-BR')}
               </p>
+              {item.image_url && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={item.image_url}
+                  alt={item.pest_class}
+                  loading="lazy"
+                  className="mt-2 h-32 w-full rounded-md object-cover border border-zinc-700"
+                  onError={(e) => {
+                    e.currentTarget.style.display = 'none';
+                  }}
+                />
+              )}
             </div>
           </Popup>
         </Marker>

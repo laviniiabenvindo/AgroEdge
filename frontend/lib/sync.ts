@@ -26,8 +26,9 @@ export async function syncOfflineData(): Promise<{
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(
-      pendingRecords.map((record) => ({
+      pendingRecords.map(({ image_data, ...record }) => ({
         ...record,
+        image: image_data,
         latitude: Number(Number(record.latitude).toFixed(6)),
         longitude: Number(Number(record.longitude).toFixed(6)),
       })),
