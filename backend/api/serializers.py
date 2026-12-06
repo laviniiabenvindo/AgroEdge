@@ -2,11 +2,16 @@ from rest_framework import serializers
 from .models import PestDetection
 
 class PestDetectionSerializer(serializers.ModelSerializer):
-    id = serializers.UUIDField()
+    image = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        allow_null=True,
+        write_only=True,
+    )
 
     class Meta:
         model = PestDetection
-        fields = '__all__'
+        fields = "__all__"
 
 class PestDetectionMapSerializer(serializers.ModelSerializer):
     latitude = serializers.FloatField()
