@@ -2,6 +2,7 @@ import base64
 import os
 from supabase import create_client
 
+
 def upload_detection_image(base64_data: str, file_path: str) -> str | None:
     supabase_url = (os.getenv("SUPABASE_URL") or "").strip()
     supabase_key = (os.getenv("SUPABASE_SERVICE_ROLE_KEY") or "").strip()
