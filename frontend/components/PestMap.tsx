@@ -87,6 +87,9 @@ export default function PestMap({ detections }: { detections: PestDetection[] })
     <MapContainer
       center={center}
       zoom={14}
+      zoomAnimation={false}
+      markerZoomAnimation={false}
+      fadeAnimation={false}
       scrollWheelZoom
       className="h-[65vh] min-h-[420px] w-full rounded-xl"
     >
