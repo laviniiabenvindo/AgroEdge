@@ -234,9 +234,12 @@ export default function Home() {
         throw new Error('A câmera ainda não forneceu uma imagem válida.');
       }
 
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
-      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const size = Math.min(video.videoWidth, video.videoHeight);
+      const sx = (video.videoWidth - size) / 2;
+      const sy = (video.videoHeight - size) / 2;
+      canvas.width = size;
+      canvas.height = size;
+      context.drawImage(video, sx, sy, size, size, 0, 0, size, size);
 
       const coordinatesPromise = getCoordinates();
       const { pest_class, confidence } = await predictPest(canvas);
