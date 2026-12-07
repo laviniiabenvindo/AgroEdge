@@ -1,3 +1,4 @@
+import traceback
 from django.contrib.auth.models import User
 from django.db import transaction
 from rest_framework import status
@@ -14,54 +15,62 @@ from .storage import upload_detection_image
 class OfflineSyncView(APIView):
 
     def post(self, request):
-        data_list = request.data if isinstance(request.data, list) else [request.data]
-        synced_ids = []
-        errors = []
-        model_fields = {f.name for f in PestDetection._meta.get_fields()}
+        try:
+            data_list = request.data if isinstance(request.data, list) else [request.data]
+            synced_ids = []
+            errors = []
+            model_fields = {f.name for f in PestDetection._meta.get_fields()}
 
-        with transaction.atomic():
-            for item in data_list:
-                serializer = PestDetectionSerializer(data=item)
+            with transaction.atomic():
+                for item in data_list:
+                    serializer = PestDetectionSerializer(data=item)
 
-                if serializer.is_valid():
-                    validated_data = serializer.validated_data
-                    detection_id = validated_data.pop("id")
+                    if serializer.is_valid():
+                        validated_data = serializer.validated_data
+                        detection_id = validated_data.pop("id")
 
-                    image_base64 = (
-                        validated_data.pop("image", None)
-                        or validated_data.pop("image_base64", None)
-                        or item.get("image")
-                        or item.get("image_base64")
-                    )
-                    if image_base64:
-                        image_url = upload_detection_image(
-                            image_base64,
-                            f"{request.user.username}/{detection_id}.jpg",
+                        image_base64 = (
+                            validated_data.pop("image", None)
+                            or validated_data.pop("image_base64", None)
+                            or item.get("image")
+                            or item.get("image_base64")
                         )
-                        if image_url:
-                            validated_data["image_url"] = image_url
+                        if image_base64:
+                            image_url = upload_detection_image(
+                                image_base64,
+                                f"{request.user.username}/{detection_id}.jpg",
+                            )
+                            if image_url:
+                                validated_data["image_url"] = image_url
 
-                    if "image" in model_fields:
-                        validated_data["image"] = ""
+                        if "image" in model_fields:
+                            validated_data["image"] = ""
 
-                    if "user" in model_fields:
-                        validated_data["user"] = request.user
+                        if "user" in model_fields:
+                            validated_data["user"] = request.user
 
-                    obj, created = PestDetection.objects.update_or_create(
-                        id=detection_id,
-                        defaults=validated_data,
-                    )
-                    synced_ids.append(str(obj.id))
-                else:
-                    errors.append({"id": item.get("id"), "errors": serializer.errors})
+                        obj, created = PestDetection.objects.update_or_create(
+                            id=detection_id,
+                            defaults=validated_data,
+                        )
+                        synced_ids.append(str(obj.id))
+                    else:
+                        errors.append({"id": item.get("id"), "errors": serializer.errors})
 
-        if errors:
+            if errors:
+                return Response(
+                    {"synced": synced_ids, "errors": errors},
+                    status=status.HTTP_207_MULTI_STATUS,
+                )
+
+            return Response({"synced": synced_ids}, status=status.HTTP_200_OK)
+
+        except Exception as exc:
+            traceback.print_exc()
             return Response(
-                {"synced": synced_ids, "errors": errors},
-                status=status.HTTP_207_MULTI_STATUS,
+                {"detail": f"{type(exc).__name__}: {exc}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
-
-        return Response({"synced": synced_ids}, status=status.HTTP_200_OK)
 
 
 @api_view(["GET"])
