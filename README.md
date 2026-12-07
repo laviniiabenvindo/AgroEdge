@@ -14,6 +14,13 @@ Através de uma arquitetura *Offline-First* (PWA) aliada a *Edge AI* (Inteligên
 
 > **Nota sobre o servidor:** O backend está hospedado no plano gratuito do Render e entra em hibernação após 15 minutos de inatividade. Na primeira sincronização após um período sem uso, a requisição inicial pode levar cerca de 50 segundos até a instância reiniciar.
 
+### Supabase Storage
+
+As imagens das detecções são enviadas pelo backend para o bucket público `detections`. Configure `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` no ambiente do backend (por exemplo, nas variáveis de ambiente do serviço no Render). A chave `service_role` deve permanecer somente no backend; nunca a configure no frontend. Para execução local com Docker Compose, configure essas variáveis no `.env` da raiz com base em `.env.example`.
+
+Se o upload falhar ou essas variáveis não estiverem configuradas, a sincronização retorna erro e mantém os registros pendentes no dispositivo para uma nova tentativa, em vez de marcá-los como sincronizados.
+
+
 ---
 
 ## 🚀 Arquitetura e Fluxo de Dados

@@ -1,4 +1,4 @@
-import traceback
+import logging
 from django.contrib.auth.models import User
 from django.db import transaction
 from rest_framework import status
@@ -9,7 +9,10 @@ from rest_framework.views import APIView
 
 from .models import PestDetection
 from .serializers import PestDetectionMapSerializer, PestDetectionSerializer
-from .storage import upload_detection_image
+from .storage import DetectionImageUploadError, upload_detection_image
+
+
+logger = logging.getLogger(__name__)
 
 
 class OfflineSyncView(APIView):
@@ -65,8 +68,14 @@ class OfflineSyncView(APIView):
 
             return Response({"synced": synced_ids}, status=status.HTTP_200_OK)
 
+        except DetectionImageUploadError as exc:
+            logger.warning("Falha na sincronização de imagem: %s", exc)
+            return Response(
+                {"detail": str(exc)},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         except Exception as exc:
-            traceback.print_exc()
+            logger.exception("Erro inesperado ao sincronizar detecções.")
             return Response(
                 {"detail": f"{type(exc).__name__}: {exc}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
