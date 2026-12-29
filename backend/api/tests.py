@@ -6,7 +6,7 @@ from django.test import TestCase
 from rest_framework.test import APIClient
 
 from .models import PestDetection
-from .storage import DetectionImageUploadError
+from .storage import DetectionImageUploadError, upload_detection_image
 
 
 class OfflineSyncStorageTests(TestCase):
@@ -24,6 +24,19 @@ class OfflineSyncStorageTests(TestCase):
             "image": "data:image/jpeg;base64,aW1hZ2U=",
             "created_at": "2026-01-01T12:00:00Z",
         }
+
+    def test_missing_storage_configuration_names_missing_variables(self):
+        with patch.dict(
+            "os.environ",
+            {"SUPABASE_URL": "", "SUPABASE_SERVICE_ROLE_KEY": ""},
+        ):
+            with self.assertRaises(DetectionImageUploadError) as error:
+                upload_detection_image("aW1hZ2U=", "field-worker/image.jpg")
+
+        self.assertEqual(
+            str(error.exception),
+            "Variáveis ausentes no backend: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY.",
+        )
 
     @patch(
         "api.views.upload_detection_image",
@@ -44,7 +57,7 @@ class OfflineSyncStorageTests(TestCase):
     @patch(
         "api.views.upload_detection_image",
         side_effect=DetectionImageUploadError(
-            "Supabase Storage não está configurado no backend."
+            "Variáveis ausentes no backend: SUPABASE_SERVICE_ROLE_KEY."
         ),
     )
     def test_failed_image_upload_keeps_detection_unsynced(self, upload):
@@ -53,7 +66,7 @@ class OfflineSyncStorageTests(TestCase):
         self.assertEqual(response.status_code, 503)
         self.assertEqual(
             response.data["detail"],
-            "Supabase Storage não está configurado no backend.",
+            "Variáveis ausentes no backend: SUPABASE_SERVICE_ROLE_KEY.",
         )
         upload.assert_called_once()
         self.assertFalse(PestDetection.objects.filter(pk=self.payload["id"]).exists())

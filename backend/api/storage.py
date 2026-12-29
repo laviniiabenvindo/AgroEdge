@@ -16,9 +16,19 @@ class DetectionImageUploadError(Exception):
 def upload_detection_image(base64_data: str, file_path: str) -> str:
     supabase_url = (os.getenv("SUPABASE_URL") or "").strip()
     supabase_key = (os.getenv("SUPABASE_SERVICE_ROLE_KEY") or "").strip()
-    if not supabase_url or not supabase_key:
+    missing_configuration = [
+        name
+        for name, value in (
+            ("SUPABASE_URL", supabase_url),
+            ("SUPABASE_SERVICE_ROLE_KEY", supabase_key),
+        )
+        if not value
+    ]
+    if missing_configuration:
         raise DetectionImageUploadError(
-            "Supabase Storage não está configurado no backend."
+            "Variáveis ausentes no backend: "
+            + ", ".join(missing_configuration)
+            + "."
         )
     if not base64_data:
         raise DetectionImageUploadError("A imagem recebida está vazia.")

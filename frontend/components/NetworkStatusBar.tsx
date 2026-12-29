@@ -7,7 +7,15 @@ export default function NetworkStatusBar() {
 
   useEffect(() => {
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(console.error);
+      try {
+        navigator.serviceWorker
+          .register("/sw.js")
+          .catch((error: unknown) =>
+            console.error("Falha ao registrar o Service Worker.", error),
+          );
+      } catch (error: unknown) {
+        console.error("Falha ao registrar o Service Worker.", error);
+      }
     }
 
     const updateOnlineStatus = () => setIsOnline(navigator.onLine);
