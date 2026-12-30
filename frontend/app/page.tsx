@@ -11,7 +11,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { insertDetection, getPendingDetections } from '../lib/db';
 import { syncOfflineData } from '../lib/sync';
-import { predictPest } from '../lib/ml';
+import { predictPest, preloadPestModel } from '../lib/ml';
 import {
   AUTH_EXPIRED_EVENT,
   clearAuth,
@@ -70,6 +70,18 @@ export default function Home() {
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const preloadModel = async () => {
+      try {
+        await preloadPestModel();
+      } catch (error) {
+        console.warn('Falha no pré-carregamento do modelo de pragas:', error);
+      }
+    };
+
+    void preloadModel();
+  }, []);
 
   const stopCamera = useCallback(() => {
     if (stream) {

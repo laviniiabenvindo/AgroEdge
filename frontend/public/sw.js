@@ -1,4 +1,4 @@
-const CACHE_NAME = "agroedge-offline-v5";
+const CACHE_NAME = "agroedge-offline-v6";
 const CORE_ASSETS = [
   "/",
   "/login",
@@ -10,6 +10,9 @@ const CORE_ASSETS = [
   "/model/group1-shard3of3.bin",
 ];
 
+const isHtmlResponse = (response) =>
+  response.headers.get("content-type")?.toLowerCase().includes("text/html");
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
@@ -18,9 +21,23 @@ self.addEventListener("install", (event) => {
 
       await Promise.allSettled(
         CORE_ASSETS.map(async (asset) => {
-          const response = await fetch(asset);
-          if (response.status === 200) {
-            await cache.put(asset, response);
+          try {
+            const response = await fetch(asset);
+            if (
+              response.status === 200 &&
+              !isHtmlResponse(response)
+            ) {
+              await cache.put(asset, response);
+            } else {
+              console.warn(
+                `[Service Worker] Falha ao pré-carregar ${asset}: HTTP ${response.status} ou resposta HTML.`,
+              );
+            }
+          } catch (error) {
+            console.warn(
+              `[Service Worker] Falha ao pré-carregar ${asset}.`,
+              error,
+            );
           }
         }),
       );
@@ -56,6 +73,44 @@ self.addEventListener("fetch", (event) => {
     requestUrl.pathname === "/api" ||
     requestUrl.pathname.startsWith("/api/")
   ) {
+    return;
+  }
+
+  const isModelAsset =
+    requestUrl.pathname.startsWith("/model/") &&
+    /\.(?:json|bin)$/i.test(requestUrl.pathname);
+
+  if (isModelAsset) {
+    event.respondWith(
+      (async () => {
+        const cachedResponse = await caches.match(request);
+        if (cachedResponse && !isHtmlResponse(cachedResponse)) {
+          return cachedResponse;
+        }
+
+        try {
+          const response = await fetch(request);
+          if (
+            response.status === 200 &&
+            !isHtmlResponse(response)
+          ) {
+            event.waitUntil(
+              caches
+                .open(CACHE_NAME)
+                .then((cache) => cache.put(request, response.clone())),
+            );
+            return response;
+          }
+        } catch {
+          // Return a non-HTML response when the model is unavailable offline.
+        }
+
+        return new Response("Modelo indisponível offline.", {
+          status: 503,
+          headers: { "Content-Type": "text/plain; charset=utf-8" },
+        });
+      })(),
+    );
     return;
   }
 

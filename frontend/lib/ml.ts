@@ -1,5 +1,8 @@
 import * as tf from '@tensorflow/tfjs';
 
+const MODEL_URL = '/model/model.json';
+const MODEL_STORAGE_URL = 'indexeddb://agroedge-pest-model-v1';
+
 const CLASSES = [
   'mancha_bacteriana',
   'pinta_preta',
@@ -7,37 +10,104 @@ const CLASSES = [
   'saudavel',
 ];
 
-let modelPromise: Promise<tf.GraphModel | null> | null = null;
+let loadedModel: tf.GraphModel | null = null;
+let modelPromise: Promise<tf.GraphModel> | null = null;
 
-export function loadModel(): Promise<tf.GraphModel | null> {
-  if (!modelPromise) {
-    modelPromise = (async () => {
-      try {
-        const webglReady = await tf.setBackend('webgl');
-        if (!webglReady) {
-          throw new Error('Backend WebGL não está disponível.');
-        }
-        await tf.ready();
-        return await tf.loadGraphModel('/model/model.json');
-      } catch (webglError: unknown) {
-        console.warn('Falha no backend WebGL; tentando CPU.', webglError);
+const describeError = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
 
-        try {
-          const cpuReady = await tf.setBackend('cpu');
-          if (!cpuReady) {
-            throw new Error('Backend CPU não está disponível.');
-          }
-          await tf.ready();
-          return await tf.loadGraphModel('/model/model.json');
-        } catch (cpuError: unknown) {
-          console.error('Não foi possível carregar /model/model.json.', cpuError);
-          return null;
-        }
+async function setAvailableBackend(): Promise<void> {
+  const backendErrors: string[] = [];
+
+  for (const backend of ['webgl', 'cpu'] as const) {
+    try {
+      const backendReady = await tf.setBackend(backend);
+      if (!backendReady) {
+        throw new Error(`Backend ${backend.toUpperCase()} não está disponível.`);
       }
-    })();
+      await tf.ready();
+      return;
+    } catch (error) {
+      backendErrors.push(`${backend}: ${describeError(error)}`);
+      if (backend === 'webgl') {
+        console.warn('Falha no backend WebGL; tentando CPU.', error);
+      }
+    }
   }
 
-  return modelPromise;
+  throw new Error(backendErrors.join('; '));
+}
+
+export function loadModel(): Promise<tf.GraphModel> {
+  if (loadedModel) {
+    return Promise.resolve(loadedModel);
+  }
+  if (modelPromise) {
+    return modelPromise;
+  }
+
+  modelPromise = (async () => {
+    const failures: string[] = [];
+    const online = typeof navigator !== 'undefined' && navigator.onLine;
+
+    try {
+      await setAvailableBackend();
+    } catch (error) {
+      failures.push(`Backend TensorFlow.js: ${describeError(error)}`);
+    }
+
+    if (online) {
+      try {
+        const model = await tf.loadGraphModel(MODEL_URL);
+        loadedModel = model;
+        try {
+          await model.save(MODEL_STORAGE_URL);
+        } catch (error) {
+          console.warn(
+            'Não foi possível persistir o modelo no IndexedDB; o cache HTTP/Service Worker continuará disponível.',
+            error,
+          );
+        }
+        return model;
+      } catch (error) {
+        failures.push(`Carregamento de ${MODEL_URL}: ${describeError(error)}`);
+      }
+    }
+
+    try {
+      const model = await tf.loadGraphModel(MODEL_STORAGE_URL);
+      loadedModel = model;
+      return model;
+    } catch (error) {
+      failures.push(
+        `Carregamento do IndexedDB (${MODEL_STORAGE_URL}): ${describeError(error)}`,
+      );
+    }
+
+    try {
+      const model = await tf.loadGraphModel(MODEL_URL);
+      loadedModel = model;
+      return model;
+    } catch (error) {
+      failures.push(
+        `Carregamento pelo cache HTTP/Service Worker (${MODEL_URL}): ${describeError(error)}`,
+      );
+    }
+
+    const message = `O modelo não pôde ser carregado. ${failures.join(' | ')}`;
+    console.error(message);
+    throw new Error(message);
+  })();
+
+  const pendingModel = modelPromise;
+  return pendingModel.catch((error: unknown) => {
+    modelPromise = null;
+    throw error;
+  });
+}
+
+export async function preloadPestModel(): Promise<void> {
+  await loadModel();
 }
 
 export async function predictPest(
@@ -46,10 +116,6 @@ export async function predictPest(
 
   await tf.ready();
   const loadedModel = await loadModel();
-
-  if (!loadedModel) {
-    throw new Error('O modelo não pôde ser carregado.');
-  }
 
   let input: tf.Tensor | null = null;
   let predictionTensors: tf.Tensor[] = [];
