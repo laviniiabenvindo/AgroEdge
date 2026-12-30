@@ -1,9 +1,8 @@
-const CACHE_NAME = "agroedge-offline-v6";
-const CORE_ASSETS = [
+const CACHE_NAME = "agroedge-offline-v7";
+const PRECACHE_URLS = [
   "/",
   "/login",
   "/mapa",
-  "/manifest.json",
   "/model/model.json",
   "/model/group1-shard1of3.bin",
   "/model/group1-shard2of3.bin",
@@ -20,22 +19,27 @@ self.addEventListener("install", (event) => {
       const cache = await caches.open(CACHE_NAME);
 
       await Promise.allSettled(
-        CORE_ASSETS.map(async (asset) => {
+        PRECACHE_URLS.map(async (url) => {
+          let response;
           try {
-            const response = await fetch(asset);
-            if (
-              response.status === 200 &&
-              !isHtmlResponse(response)
-            ) {
-              await cache.put(asset, response);
+            response = await fetch(new Request(url, { cache: "reload" }));
+            const cloneForCache = response.clone();
+            const isModelAsset = url.startsWith("/model/");
+            const isValidResponse =
+              response.ok &&
+              !response.redirected &&
+              (!isModelAsset || !isHtmlResponse(response));
+
+            if (isValidResponse) {
+              await cache.put(url, cloneForCache);
             } else {
               console.warn(
-                `[Service Worker] Falha ao pré-carregar ${asset}: HTTP ${response.status} ou resposta HTML.`,
+                `[Service Worker] Falha ao pré-carregar ${url}: status=${response.status}, redirected=${response.redirected}, content-type=${response.headers.get("content-type")}.`,
               );
             }
           } catch (error) {
             console.warn(
-              `[Service Worker] Falha ao pré-carregar ${asset}.`,
+              `[Service Worker] Falha ao pré-carregar ${url}: status=${response?.status ?? "indisponível"}, redirected=${response?.redirected ?? "indisponível"}, content-type=${response?.headers.get("content-type") ?? "indisponível"}.`,
               error,
             );
           }
@@ -83,22 +87,20 @@ self.addEventListener("fetch", (event) => {
   if (isModelAsset) {
     event.respondWith(
       (async () => {
-        const cachedResponse = await caches.match(request);
+        const cache = await caches.open(CACHE_NAME);
+        const cachedResponse = await cache.match(request, {
+          ignoreSearch: true,
+          ignoreVary: true,
+        });
         if (cachedResponse && !isHtmlResponse(cachedResponse)) {
           return cachedResponse;
         }
 
         try {
           const response = await fetch(request);
-          if (
-            response.status === 200 &&
-            !isHtmlResponse(response)
-          ) {
-            event.waitUntil(
-              caches
-                .open(CACHE_NAME)
-                .then((cache) => cache.put(request, response.clone())),
-            );
+          const cloneForCache = response.clone();
+          if (response.ok && !response.redirected && !isHtmlResponse(response)) {
+            event.waitUntil(cache.put(request, cloneForCache));
             return response;
           }
         } catch {
@@ -117,34 +119,42 @@ self.addEventListener("fetch", (event) => {
   if (request.mode === "navigate") {
     event.respondWith(
       (async () => {
+        let response;
         try {
-          const response = await fetch(request);
-          if (response.status === 200) {
-            event.waitUntil(
-              caches
-                .open(CACHE_NAME)
-                .then((cache) => cache.put(request, response.clone())),
-            );
-          }
-          return response;
+          response = await fetch(request);
         } catch {
-          const cachedPage = await caches.match(request, {
-            ignoreSearch: true,
-          });
-          if (cachedPage) {
-            return cachedPage;
+          const cache = await caches.open(CACHE_NAME);
+          const cacheOptions = { ignoreSearch: true, ignoreVary: true };
+          for (const cacheKey of [
+            request,
+            new URL(request.url).pathname,
+            "/",
+            "/login",
+          ]) {
+            const cachedPage = await cache.match(cacheKey, cacheOptions);
+            if (cachedPage) {
+              return cachedPage;
+            }
           }
 
-          const cachedHome = await caches.match("/");
-          if (cachedHome) {
-            return cachedHome;
-          }
-
-          return new Response("Offline — recarregue assim que houver sinal.", {
+          return new Response("Offline - recarregue assim que houver sinal.", {
             status: 503,
             headers: { "Content-Type": "text/plain; charset=utf-8" },
           });
         }
+
+        const cloneForPathname = response.clone();
+        const cloneForRequest = response.clone();
+        const pathname = new URL(request.url).pathname;
+        if (response.ok && !response.redirected) {
+          const cache = await caches.open(CACHE_NAME);
+          const writes = [cache.put(pathname, cloneForPathname)];
+          if (pathname !== request.url) {
+            writes.push(cache.put(request, cloneForRequest));
+          }
+          event.waitUntil(Promise.all(writes));
+        }
+        return response;
       })(),
     );
     return;
@@ -152,23 +162,26 @@ self.addEventListener("fetch", (event) => {
 
   const isStaticAsset =
     requestUrl.pathname.startsWith("/_next/static/") ||
-    /\.(?:js|css|json|bin|png|svg|woff2)$/i.test(requestUrl.pathname);
+    /\.(?:js|css|json|bin|png|jpe?g|gif|webp|avif|ico|svg|woff2?|ttf|otf|eot)$/i.test(
+      requestUrl.pathname,
+    );
 
   if (isStaticAsset) {
     event.respondWith(
       (async () => {
-        const cachedResponse = await caches.match(request);
+        const cache = await caches.open(CACHE_NAME);
+        const cachedResponse = await cache.match(request, {
+          ignoreSearch: true,
+          ignoreVary: true,
+        });
         if (cachedResponse) {
           return cachedResponse;
         }
 
         const response = await fetch(request);
-        if (response.status === 200) {
-          event.waitUntil(
-            caches
-              .open(CACHE_NAME)
-              .then((cache) => cache.put(request, response.clone())),
-          );
+        const cloneForCache = response.clone();
+        if (response.ok) {
+          event.waitUntil(cache.put(request, cloneForCache));
         }
         return response;
       })(),
