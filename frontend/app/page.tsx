@@ -11,7 +11,11 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { insertDetection, getPendingDetections } from '../lib/db';
 import { syncOfflineData } from '../lib/sync';
-import { predictPest, preloadPestModel } from '../lib/ml';
+import {
+  MINIMUM_CONFIDENCE,
+  predictPest,
+  preloadPestModel,
+} from '../lib/ml';
 import {
   AUTH_EXPIRED_EVENT,
   clearAuth,
@@ -42,12 +46,28 @@ const formatClassName = (pestClass: string) => {
   return classNames[pestClass] ?? pestClass.replaceAll('_', ' ');
 };
 
+const subscribeToOnlineStatus = (onChange: () => void) => {
+  window.addEventListener('online', onChange);
+  window.addEventListener('offline', onChange);
+  return () => {
+    window.removeEventListener('online', onChange);
+    window.removeEventListener('offline', onChange);
+  };
+};
+
+const getOnlineStatus = () => navigator.onLine;
+
 export default function Home() {
   const router = useRouter();
   const isMounted = useSyncExternalStore(
     () => () => {},
     () => true,
     () => false,
+  );
+  const isOnline = useSyncExternalStore(
+    subscribeToOnlineStatus,
+    getOnlineStatus,
+    () => true,
   );
   const [pendingDetections, setPendingDetections] = useState<
     PendingDetection[]
@@ -61,7 +81,9 @@ export default function Home() {
   const [lastGpsStatus, setLastGpsStatus] = useState<string>(
     'GPS ainda não utilizado',
   );
+  const [gpsRetryAvailable, setGpsRetryAvailable] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string>('');
+  const [recognitionMessage, setRecognitionMessage] = useState<string>('');
   const [syncMessage, setSyncMessage] = useState<string>('');
   const [ultimoResultado, setUltimoResultado] =
     useState<DiagnosisResult | null>(null);
@@ -70,6 +92,11 @@ export default function Home() {
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const locationWatchIdRef = useRef<number | null>(null);
+  const latestLocationRef = useRef<{
+    latitude: number;
+    longitude: number;
+  } | null>(null);
 
   useEffect(() => {
     const preloadModel = async () => {
@@ -83,13 +110,22 @@ export default function Home() {
     void preloadModel();
   }, []);
 
+  const stopLocationWatch = useCallback(() => {
+    if (locationWatchIdRef.current !== null && navigator.geolocation) {
+      navigator.geolocation.clearWatch(locationWatchIdRef.current);
+    }
+    locationWatchIdRef.current = null;
+    latestLocationRef.current = null;
+  }, []);
+
   const stopCamera = useCallback(() => {
     if (stream) {
       stream.getTracks().forEach((track) => track.stop());
     }
+    stopLocationWatch();
     setStream(null);
     setIsCameraActive(false);
-  }, [stream]);
+  }, [stream, stopLocationWatch]);
 
   const clearInMemoryState = useCallback(() => {
     stopCamera();
@@ -99,51 +135,81 @@ export default function Home() {
     setIsSyncing(false);
     setIsAnalyzing(false);
     setLastGpsStatus('GPS ainda não utilizado');
+    setGpsRetryAvailable(false);
     setErrorMessage('');
+    setRecognitionMessage('');
     setSyncMessage('');
     setUltimoResultado(null);
   }, [stopCamera]);
 
-  const getCoordinates = async (): Promise<{
-    latitude: number;
-    longitude: number;
-  } | null> => {
-    const unavailableMessage =
-      'GPS indisponível — a detecção será salva sem localização.';
+  const startLocationWatch = () => {
+    if (locationWatchIdRef.current !== null && navigator.geolocation) {
+      navigator.geolocation.clearWatch(locationWatchIdRef.current);
+      locationWatchIdRef.current = null;
+    }
+    latestLocationRef.current = null;
 
+    if (!navigator.geolocation) {
+      setLastGpsStatus('Este dispositivo não oferece suporte à localização.');
+      setGpsRetryAvailable(false);
+      return;
+    }
+
+    setLastGpsStatus('Obtendo localização GPS...');
+    setGpsRetryAvailable(false);
     try {
-      if (typeof navigator === 'undefined' || !navigator.geolocation) {
-        setLastGpsStatus(unavailableMessage);
-        return null;
-      }
+      const watchId = navigator.geolocation.watchPosition(
+        ({ coords }) => {
+          if (locationWatchIdRef.current !== watchId) return;
+          latestLocationRef.current = {
+            latitude: coords.latitude,
+            longitude: coords.longitude,
+          };
+          setLastGpsStatus(
+            `GPS obtido: ${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}`,
+          );
+          setGpsRetryAvailable(false);
+        },
+        (error) => {
+          if (locationWatchIdRef.current !== watchId) return;
 
-      return await new Promise((resolve) => {
-        navigator.geolocation.getCurrentPosition(
-          ({ coords }) => {
+          if (error.code === 1) {
             setLastGpsStatus(
-              `GPS obtido: ${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}`,
+              'Permissão de localização negada. Permita o acesso à localização e tente novamente.',
             );
-            resolve({
-              latitude: coords.latitude,
-              longitude: coords.longitude,
-            });
-          },
-          () => {
-            setLastGpsStatus(unavailableMessage);
-            resolve(null);
-          },
-          {
-            enableHighAccuracy: true,
-            timeout: 5000,
-            maximumAge: 0,
-          },
-        );
-      });
-    } catch {
-      setLastGpsStatus(unavailableMessage);
-      return null;
+            setGpsRetryAvailable(true);
+          } else if (error.code === 3) {
+            setLastGpsStatus(
+              'A localização demorou demais. Verifique o sinal GPS e tente novamente.',
+            );
+            setGpsRetryAvailable(true);
+          } else {
+            setLastGpsStatus(
+              'Posição indisponível. Verifique o sinal GPS e tente novamente.',
+            );
+            setGpsRetryAvailable(true);
+          }
+        },
+        {
+          enableHighAccuracy: true,
+          timeout: 20000,
+          maximumAge: 60000,
+        },
+      );
+      locationWatchIdRef.current = watchId;
+    } catch (error) {
+      console.error('Erro ao iniciar acompanhamento do GPS:', error);
+      setLastGpsStatus('Não foi possível iniciar o GPS. Tente novamente.');
+      setGpsRetryAvailable(true);
     }
   };
+
+  useEffect(
+    () => () => {
+      stopLocationWatch();
+    },
+    [stopLocationWatch],
+  );
 
   const refreshPendingDetections = async () => {
     const farmId = username;
@@ -208,6 +274,7 @@ export default function Home() {
         console.error('Erro ao iniciar reprodução da câmera:', error);
         setErrorMessage('Não foi possível iniciar a reprodução da câmera.');
         stream.getTracks().forEach((track) => track.stop());
+        stopLocationWatch();
         setStream(null);
         setIsCameraActive(false);
       }
@@ -223,10 +290,11 @@ export default function Home() {
       }
       stream.getTracks().forEach((track) => track.stop());
     };
-  }, [stream]);
+  }, [stopLocationWatch, stream]);
 
   const startCamera = async () => {
     setErrorMessage('');
+    setRecognitionMessage('');
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: 'environment' } },
@@ -238,6 +306,7 @@ export default function Home() {
       }
       setStream(stream);
       setIsCameraActive(true);
+      startLocationWatch();
     } catch (error) {
       console.error('Erro ao acessar a câmera:', error);
       const message =
@@ -250,6 +319,7 @@ export default function Home() {
 
   const handleCapture = async () => {
     setErrorMessage('');
+    setRecognitionMessage('');
     setIsAnalyzing(true);
 
     try {
@@ -283,11 +353,19 @@ export default function Home() {
       canvas.height = size;
       context.drawImage(video, sx, sy, size, size, 0, 0, size, size);
 
-      const coordinatesPromise = getCoordinates();
       const { pest_class, confidence } = await predictPest(canvas);
 
+      if (confidence < MINIMUM_CONFIDENCE) {
+        setRecognitionMessage(
+          `Não foi possível identificar a imagem (${(confidence * 100).toFixed(1)}% de confiança). A imagem não foi salva; o modelo foi treinado para folhas de tomateiro.`,
+        );
+        setUltimoResultado(null);
+        stopCamera();
+        return;
+      }
+
       const imageData = canvas.toDataURL('image/jpeg', 0.8);
-      const coordinates = await coordinatesPromise;
+      const coordinates = latestLocationRef.current;
       const roundedCoordinates = coordinates
         ? {
             latitude: Number(Number(coordinates.latitude).toFixed(6)),
@@ -329,6 +407,12 @@ export default function Home() {
 
   const handleSync = async () => {
     if (pendingCount === 0) return;
+    if (!navigator.onLine) {
+      setErrorMessage(
+        'Sem conexão. Sua foto está salva e será enviada depois.',
+      );
+      return;
+    }
 
     setIsSyncing(true);
     setErrorMessage('');
@@ -359,6 +443,15 @@ export default function Home() {
       );
     } catch (error) {
       console.error('Erro ao sincronizar dados:', error);
+      if (
+        !navigator.onLine ||
+        error instanceof TypeError
+      ) {
+        setErrorMessage(
+          'Sem conexão. Sua foto está salva e será enviada depois.',
+        );
+        return;
+      }
       const details =
         error instanceof Error ? ` ${error.message}` : '';
       setErrorMessage(
@@ -443,6 +536,20 @@ export default function Home() {
             </div>
           )}
         </div>
+
+        <p className="mb-4 w-full text-center text-xs text-agro-fog">
+          Modelo treinado para folhas de tomateiro: Mancha Bacteriana, Pinta
+          Preta, Requeima e Folha Saudável. Confiança mínima:{' '}
+          {(MINIMUM_CONFIDENCE * 100).toFixed(0)}%.
+        </p>
+        {recognitionMessage && (
+          <p
+            role="status"
+            className="mb-4 w-full rounded-lg border border-agro-orange/70 bg-agro-orange/10 px-4 py-3 text-sm text-agro-orange-bright"
+          >
+            {recognitionMessage}
+          </p>
+        )}
 
         {ultimoResultado && (
           <section className="mb-6 w-full rounded-lg border border-agro-blue-700 bg-agro-blue-800 p-4">
@@ -552,9 +659,21 @@ export default function Home() {
             </button>
           )}
 
+          {isCameraActive && gpsRetryAvailable && (
+            <button
+              type="button"
+              onClick={startLocationWatch}
+              className="w-full rounded-lg border border-agro-blue-700 bg-agro-blue-800 px-4 py-3 font-medium text-agro-silver transition-colors hover:bg-agro-blue-700"
+            >
+              Tentar localização novamente
+            </button>
+          )}
+
           <button
             onClick={handleSync}
-            disabled={isSyncing || pendingCount === 0 || isCameraActive}
+            disabled={
+              !isOnline || isSyncing || pendingCount === 0 || isCameraActive
+            }
             className="w-full rounded-lg bg-agro-orange px-4 py-3 font-medium text-agro-blue-950 transition-colors hover:bg-agro-orange-bright disabled:bg-agro-blue-800 disabled:text-agro-fog"
           >
             {isSyncing ? 'Sincronizando...' : 'Forçar Sincronização'}

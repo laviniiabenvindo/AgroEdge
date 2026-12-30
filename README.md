@@ -4,6 +4,8 @@ O **AgroEdge** é uma aplicação Full-Stack desenvolvida com foco no agronegóc
 
 Através de uma arquitetura *Offline-First* (PWA) aliada a *Edge AI* (Inteligência Artificial na Borda), o sistema permite que agrônomos utilizem a câmera do celular para diagnosticar doenças em folhas de tomateiro (**Mancha Bacteriana**, **Pinta Preta**, **Requeima** ou **Folha Saudável**) diretamente no dispositivo. Todos os registros são armazenados localmente com geolocalização e sincronizados em lote com o servidor assim que a conexão é restabelecida.
 
+O modelo foi treinado para folhas de tomateiro. Previsões abaixo de 70% de confiança são apresentadas como não identificadas e não são salvas; esse é um valor inicial a calibrar com testes. Configure `NEXT_PUBLIC_MINIMUM_CONFIDENCE` entre `0` e `1` para ajustar o limite no frontend. O corte não substitui uma classe “não reconhecido”; essa opção deve ser avaliada em um próximo treino do modelo.
+
 ---
 
 ## 🌐 Ambiente de Produção

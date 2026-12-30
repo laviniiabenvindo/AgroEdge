@@ -3,6 +3,28 @@ import * as tf from '@tensorflow/tfjs';
 const MODEL_URL = '/model/model.json';
 const MODEL_STORAGE_URL = 'indexeddb://agroedge-pest-model-v1';
 
+function getMinimumConfidence(): number {
+  const configuredValue = process.env.NEXT_PUBLIC_MINIMUM_CONFIDENCE;
+  if (configuredValue === undefined || configuredValue.trim() === '') {
+    return 0.7;
+  }
+
+  const minimumConfidence = Number(configuredValue);
+  if (
+    !Number.isFinite(minimumConfidence) ||
+    minimumConfidence < 0 ||
+    minimumConfidence > 1
+  ) {
+    throw new Error(
+      'NEXT_PUBLIC_MINIMUM_CONFIDENCE deve ser um número entre 0 e 1.',
+    );
+  }
+
+  return minimumConfidence;
+}
+
+export const MINIMUM_CONFIDENCE = getMinimumConfidence();
+
 const CLASSES = [
   'mancha_bacteriana',
   'pinta_preta',
