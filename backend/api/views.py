@@ -1,4 +1,5 @@
 import logging
+import re
 from django.contrib.auth.models import User
 from django.db import transaction
 from rest_framework import status
@@ -13,6 +14,11 @@ from .storage import DetectionImageUploadError, upload_detection_image
 
 
 logger = logging.getLogger(__name__)
+
+USERNAME_PATTERN = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9_.-]{2,29}\Z")
+PASSWORD_PATTERN = re.compile(
+    r"\A(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9])[\s\S]{8,}\Z"
+)
 
 
 class OfflineSyncView(APIView):
@@ -121,7 +127,7 @@ def list_detections(request):
         is_active=True,
         latitude__isnull=False,
         longitude__isnull=False,
-    ).order_by("-created_at")
+    ).exclude(latitude=0, longitude=0).order_by("-created_at")
 
     pest_class = request.query_params.get("pest_class")
     if pest_class and pest_class != "all":
@@ -140,11 +146,35 @@ def health_check(request):
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def register_user(request):
-    username = (request.data.get("username") or "").strip()
-    password = request.data.get("password") or ""
+    raw_username = request.data.get("username")
+    username = raw_username.strip() if isinstance(raw_username, str) else ""
+    password = request.data.get("password")
+    password = password if isinstance(password, str) else ""
+
     if not username or not password:
         return Response(
             {"detail": "Usuário e senha são obrigatórios."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if not USERNAME_PATTERN.fullmatch(username):
+        return Response(
+            {
+                "detail": (
+                    "O nome de usuário deve ter de 3 a 30 caracteres, começar "
+                    "com uma letra ou número e conter apenas letras sem acento, "
+                    "números, ponto, hífen ou sublinhado."
+                )
+            },
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if not PASSWORD_PATTERN.fullmatch(password):
+        return Response(
+            {
+                "detail": (
+                    "A senha deve ter pelo menos 8 caracteres, incluindo uma "
+                    "letra maiúscula, uma minúscula e um número."
+                )
+            },
             status=status.HTTP_400_BAD_REQUEST,
         )
     if User.objects.filter(username=username).exists():

@@ -26,8 +26,8 @@ type DiagnosisResult = {
   id: string;
   pest_class: string;
   confidence: number;
-  latitude: number;
-  longitude: number;
+  latitude: number | null;
+  longitude: number | null;
   syncStatus: 'pending' | 'synced';
 };
 
@@ -107,13 +107,14 @@ export default function Home() {
   const getCoordinates = async (): Promise<{
     latitude: number;
     longitude: number;
-  }> => {
-    const fallbackCoordinates = { latitude: 0.0, longitude: 0.0 };
+  } | null> => {
+    const unavailableMessage =
+      'GPS indisponível — a detecção será salva sem localização.';
 
     try {
       if (typeof navigator === 'undefined' || !navigator.geolocation) {
-        setLastGpsStatus('GPS indisponível - salvo com 0.0');
-        return fallbackCoordinates;
+        setLastGpsStatus(unavailableMessage);
+        return null;
       }
 
       return await new Promise((resolve) => {
@@ -128,8 +129,8 @@ export default function Home() {
             });
           },
           () => {
-            setLastGpsStatus('GPS indisponível - salvo com 0.0');
-            resolve(fallbackCoordinates);
+            setLastGpsStatus(unavailableMessage);
+            resolve(null);
           },
           {
             enableHighAccuracy: true,
@@ -139,8 +140,8 @@ export default function Home() {
         );
       });
     } catch {
-      setLastGpsStatus('GPS indisponível - salvo com 0.0');
-      return fallbackCoordinates;
+      setLastGpsStatus(unavailableMessage);
+      return null;
     }
   };
 
@@ -287,10 +288,12 @@ export default function Home() {
 
       const imageData = canvas.toDataURL('image/jpeg', 0.8);
       const coordinates = await coordinatesPromise;
-      const roundedCoordinates = {
-        latitude: Number(Number(coordinates.latitude).toFixed(6)),
-        longitude: Number(Number(coordinates.longitude).toFixed(6)),
-      };
+      const roundedCoordinates = coordinates
+        ? {
+            latitude: Number(Number(coordinates.latitude).toFixed(6)),
+            longitude: Number(Number(coordinates.longitude).toFixed(6)),
+          }
+        : { latitude: null, longitude: null };
 
       const id = await insertDetection({
         farm_id: username,
@@ -367,28 +370,28 @@ export default function Home() {
   };
 
   if (!isMounted) {
-    return <main className="min-h-screen bg-[#000000]"></main>;
+    return <main className="min-h-screen bg-agro-blue-950"></main>;
   }
   if (!isAuthReady) {
-    return <main className="min-h-screen bg-[#000000]"></main>;
+    return <main className="min-h-screen bg-agro-blue-950"></main>;
   }
 
   return (
-    <main className="min-h-screen bg-[#000000] text-[#BDBDBD] p-6 flex flex-col items-center justify-center font-sans">
-      <div className="w-full max-w-md bg-[#1A1A1A] border border-[#2A2A2A] rounded-xl p-6 shadow-2xl flex flex-col items-center">
+    <main className="min-h-screen bg-agro-blue-950 p-6 font-sans text-agro-fog flex flex-col items-center justify-center">
+      <div className="w-full max-w-md rounded-xl border border-agro-blue-700 bg-agro-blue-900 p-6 shadow-2xl flex flex-col items-center">
         <header className="mb-4 flex w-full items-center justify-between gap-3">
-          <h1 className="text-2xl font-bold tracking-wide text-white">
+          <h1 className="text-2xl font-bold tracking-wide text-agro-silver">
             AgroEdge
           </h1>
           <Link
             href="/mapa"
             prefetch={false}
-            className="rounded-md px-2 py-1 text-right text-xs font-medium text-green-300 transition-colors hover:text-green-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-400"
+            className="rounded-md px-2 py-1 text-right text-xs font-medium text-agro-lime transition-colors hover:text-agro-lime-bright focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-agro-lime"
           >
             Ver Mapa de Incidência
           </Link>
           <div className="flex items-center gap-2 text-xs">
-            <span className="text-[#9E9E9E]">{username}</span>
+            <span className="text-agro-fog">{username}</span>
             <button
               type="button"
               onClick={() => {
@@ -396,7 +399,7 @@ export default function Home() {
                 clearAuth();
                 router.replace('/login');
               }}
-              className="rounded border border-[#424242] px-2 py-1 text-[#BDBDBD] transition-colors hover:border-red-700 hover:text-red-300"
+              className="rounded border border-agro-blue-700 px-2 py-1 text-agro-silver transition-colors hover:border-agro-orange hover:text-agro-orange-bright"
             >
               Sair
             </button>
@@ -406,14 +409,14 @@ export default function Home() {
         {errorMessage && (
           <div
             role="alert"
-            className="w-full mb-4 rounded-lg border border-red-700 bg-red-950 px-4 py-3 text-sm text-red-200"
+            className="mb-4 w-full rounded-lg border border-agro-orange/70 bg-agro-orange/10 px-4 py-3 text-sm text-agro-orange-bright"
           >
             {errorMessage}
           </div>
         )}
 
         <div
-          className="w-full bg-[#000000] rounded-lg overflow-hidden border border-[#424242] mb-6 flex flex-col items-center justify-center relative"
+          className="relative mb-6 flex w-full flex-col items-center justify-center overflow-hidden rounded-lg border border-agro-blue-700 bg-agro-blue-950"
           style={{ minHeight: '250px' }}
         >
           <video
@@ -426,7 +429,7 @@ export default function Home() {
             }`}
           />
           {!isCameraActive && (
-            <div className="absolute inset-0 text-[#757575] flex flex-col items-center justify-center">
+            <div className="absolute inset-0 flex flex-col items-center justify-center text-agro-fog">
               <span className="text-4xl mb-2">📸</span>
               <p>Câmera Inativa</p>
             </div>
@@ -434,43 +437,50 @@ export default function Home() {
           <canvas ref={canvasRef} className="hidden" />
 
           {isAnalyzing && (
-            <div className="absolute inset-0 bg-black/60 flex flex-col items-center justify-center">
-              <div className="w-8 h-8 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mb-2"></div>
-              <p className="text-white font-medium">Analisando imagem...</p>
+            <div className="absolute inset-0 flex flex-col items-center justify-center bg-agro-blue-950/80">
+              <div className="mb-2 h-8 w-8 animate-spin rounded-full border-4 border-agro-lime border-t-transparent"></div>
+              <p className="font-medium text-agro-silver">Analisando imagem...</p>
             </div>
           )}
         </div>
 
         {ultimoResultado && (
-          <section className="w-full mb-6 rounded-lg border border-[#424242] bg-[#2A2A2A] p-4">
-            <h2 className="mb-3 text-lg font-semibold text-white">
+          <section className="mb-6 w-full rounded-lg border border-agro-blue-700 bg-agro-blue-800 p-4">
+            <h2 className="mb-3 text-lg font-semibold text-agro-silver">
               Último Diagnóstico
             </h2>
             <div className="flex items-center justify-between gap-3">
               <span
                 className={`rounded-full px-3 py-1 text-sm font-medium ${
                   ultimoResultado.pest_class === 'saudavel'
-                    ? 'bg-green-900 text-green-200'
+                    ? 'bg-agro-lime/15 text-agro-lime'
                     : ultimoResultado.pest_class === 'requeima'
-                      ? 'bg-amber-900 text-amber-200'
-                      : 'bg-red-900 text-red-200'
+                      ? 'bg-agro-orange/15 text-agro-orange-bright'
+                      : 'bg-agro-orange/15 text-agro-orange-bright'
                 }`}
               >
                 {formatClassName(ultimoResultado.pest_class)}
               </span>
-              <span className="text-sm text-white">
+              <span className="text-sm text-agro-silver">
                 {(ultimoResultado.confidence * 100).toFixed(1)}% confiança
               </span>
             </div>
-            <p className="mt-3 text-sm text-[#BDBDBD]">
-              GPS: {ultimoResultado.latitude.toFixed(5)},{' '}
-              {ultimoResultado.longitude.toFixed(5)}
-            </p>
+            {ultimoResultado.latitude !== null &&
+            ultimoResultado.longitude !== null ? (
+              <p className="mt-3 text-sm text-agro-fog">
+                GPS: {ultimoResultado.latitude.toFixed(5)},{' '}
+                {ultimoResultado.longitude.toFixed(5)}
+              </p>
+            ) : (
+              <p className="mt-3 text-sm text-agro-orange-bright">
+                Localização indisponível; a detecção foi salva sem coordenadas.
+              </p>
+            )}
             <p
               className={`mt-1 text-sm ${
                 ultimoResultado.syncStatus === 'synced'
-                  ? 'text-green-400'
-                  : 'text-orange-300'
+                  ? 'text-agro-lime'
+                  : 'text-agro-orange-bright'
               }`}
             >
               {ultimoResultado.syncStatus === 'synced'
@@ -480,8 +490,8 @@ export default function Home() {
           </section>
         )}
 
-        <section className="mb-6 w-full rounded-lg bg-[#2A2A2A] p-4">
-          <h2 className="mb-3 font-medium text-white">
+        <section className="mb-6 w-full rounded-lg bg-agro-blue-800 p-4">
+          <h2 className="mb-3 font-medium text-agro-silver">
             {pendingCount > 0
               ? `Fila de Envio: ${pendingCount} ${
                   pendingCount === 1 ? 'pendente' : 'pendentes'
@@ -493,15 +503,15 @@ export default function Home() {
               {pendingDetections.map((detection) => (
                 <li
                   key={detection.id}
-                  className="rounded-md border border-[#424242] p-3 text-sm"
+                  className="rounded-md border border-agro-blue-700 p-3 text-sm"
                 >
-                  <p className="font-medium text-white">
+                  <p className="font-medium text-agro-silver">
                     {formatClassName(detection.pest_class)}
                   </p>
                   <p className="mt-1">
                     Confiança: {(detection.confidence * 100).toFixed(1)}%
                   </p>
-                  <p className="text-xs text-[#9E9E9E]">
+                  <p className="text-xs text-agro-fog">
                     {new Date(detection.created_at).toLocaleString('pt-BR')}
                   </p>
                 </li>
@@ -511,14 +521,14 @@ export default function Home() {
         </section>
         {syncMessage && (
           <p
-            className="w-full -mt-4 mb-6 text-center text-sm text-green-300"
+            className="mb-6 w-full -mt-4 text-center text-sm text-agro-lime"
             role="status"
           >
             {syncMessage}
           </p>
         )}
         <p
-          className="w-full -mt-4 mb-6 text-center text-xs text-[#757575]"
+          className="mb-6 w-full -mt-4 text-center text-xs text-agro-fog"
           aria-live="polite"
         >
           {lastGpsStatus}
@@ -528,7 +538,7 @@ export default function Home() {
           {!isCameraActive ? (
             <button
               onClick={startCamera}
-              className="w-full py-3 px-4 bg-[#2A2A2A] hover:bg-[#424242] text-white rounded-lg transition-colors font-medium border border-[#424242]"
+              className="w-full rounded-lg border border-agro-blue-700 bg-agro-blue-800 px-4 py-3 font-medium text-agro-silver transition-colors hover:bg-agro-blue-700"
             >
               Ativar Câmera
             </button>
@@ -536,7 +546,7 @@ export default function Home() {
             <button
               onClick={handleCapture}
               disabled={isAnalyzing}
-              className="w-full py-3 px-4 bg-blue-700 hover:bg-blue-600 disabled:bg-blue-900 text-white rounded-lg transition-colors font-medium shadow-lg shadow-blue-900/50 flex justify-center items-center"
+              className="flex w-full items-center justify-center rounded-lg bg-agro-lime px-4 py-3 font-medium text-agro-blue-950 shadow-lg shadow-agro-blue-950/50 transition-colors hover:bg-agro-lime-bright disabled:bg-agro-blue-700 disabled:text-agro-fog"
             >
               {isAnalyzing ? 'Processando IA...' : 'Capturar Folha'}
             </button>
@@ -545,7 +555,7 @@ export default function Home() {
           <button
             onClick={handleSync}
             disabled={isSyncing || pendingCount === 0 || isCameraActive}
-            className="w-full py-3 px-4 bg-green-700 hover:bg-green-600 disabled:bg-[#2A2A2A] disabled:text-[#757575] text-white rounded-lg transition-colors font-medium"
+            className="w-full rounded-lg bg-agro-orange px-4 py-3 font-medium text-agro-blue-950 transition-colors hover:bg-agro-orange-bright disabled:bg-agro-blue-800 disabled:text-agro-fog"
           >
             {isSyncing ? 'Sincronizando...' : 'Forçar Sincronização'}
           </button>

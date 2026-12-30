@@ -18,17 +18,17 @@ export type PestDetection = {
 const FALLBACK_CENTER: [number, number] = [-9.5565, -35.7235];
 
 const PEST_CLASSES: Record<string, { label: string; color: string }> = {
-  requeima: { label: 'Requeima', color: '#ef4444' },
-  pinta_preta: { label: 'Pinta Preta', color: '#f97316' },
-  mancha_bacteriana: { label: 'Mancha Bacteriana', color: '#eab308' },
-  saudavel: { label: 'Folha Saudável', color: '#10b981' },
+  requeima: { label: 'Requeima', color: '#f28c28' },
+  pinta_preta: { label: 'Pinta Preta', color: '#e87918' },
+  mancha_bacteriana: { label: 'Mancha Bacteriana', color: '#ffad55' },
+  saudavel: { label: 'Folha Saudável', color: '#c7e639' },
 };
 
 const formatClassName = (pestClass: string) =>
   PEST_CLASSES[pestClass]?.label ?? pestClass.replaceAll('_', ' ');
 
 function getMarkerIcon(pestClass: string) {
-  const color = PEST_CLASSES[pestClass]?.color ?? '#64748b';
+  const color = PEST_CLASSES[pestClass]?.color ?? '#3175a5';
 
   return L.divIcon({
     className: '',
@@ -123,7 +123,7 @@ export default function PestMap({ detections }: { detections: PestDetection[] })
                   src={item.image_url}
                   alt={item.pest_class}
                   loading="lazy"
-                  className="mt-2 h-32 w-full rounded-md object-cover border border-zinc-700"
+                  className="mt-2 h-32 w-full rounded-md border border-agro-blue-700 object-cover"
                   onError={(e) => {
                     e.currentTarget.style.display = 'none';
                   }}

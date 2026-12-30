@@ -1,4 +1,4 @@
-const CACHE_NAME = "agroedge-offline-v7";
+const CACHE_NAME = "agroedge-offline-v8";
 const PRECACHE_URLS = [
   "/",
   "/login",
@@ -170,20 +170,22 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       (async () => {
         const cache = await caches.open(CACHE_NAME);
-        const cachedResponse = await cache.match(request, {
-          ignoreSearch: true,
-          ignoreVary: true,
-        });
-        if (cachedResponse) {
-          return cachedResponse;
+        try {
+          const response = await fetch(request);
+          if (response.ok) {
+            event.waitUntil(cache.put(request, response.clone()));
+          }
+          return response;
+        } catch (error) {
+          const cachedResponse = await cache.match(request, {
+            ignoreSearch: true,
+            ignoreVary: true,
+          });
+          if (cachedResponse) {
+            return cachedResponse;
+          }
+          throw error;
         }
-
-        const response = await fetch(request);
-        const cloneForCache = response.clone();
-        if (response.ok) {
-          event.waitUntil(cache.put(request, cloneForCache));
-        }
-        return response;
       })(),
     );
   }

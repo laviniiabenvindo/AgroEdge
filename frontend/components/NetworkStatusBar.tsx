@@ -40,8 +40,8 @@ export default function NetworkStatusBar() {
       aria-live="polite"
       className={`w-full border-b px-3 py-2 text-center text-xs font-semibold tracking-wide ${
         isOnline
-          ? "border-emerald-800 bg-emerald-950 text-emerald-300"
-          : "border-amber-600 bg-amber-500 text-black"
+          ? "border-agro-blue-700 bg-agro-blue-900 text-agro-lime"
+            : "border-agro-orange bg-agro-orange text-agro-blue-950"
       }`}
     >
       {isOnline

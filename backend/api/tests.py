@@ -10,6 +10,49 @@ from .models import PestDetection
 from .storage import DetectionImageUploadError, upload_detection_image
 
 
+class RegistrationValidationTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+
+    def test_register_accepts_username_and_password_matching_the_rules(self):
+        response = self.client.post(
+            "/api/register/",
+            {"username": "Field_One.2", "password": "SecurePass1"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["username"], "Field_One.2")
+        self.assertTrue(User.objects.filter(username="Field_One.2").exists())
+
+    def test_register_rejects_username_outside_the_allowed_format(self):
+        response = self.client.post(
+            "/api/register/",
+            {"username": "-invalid", "password": "SecurePass1"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("nome de usuário", response.data["detail"])
+        self.assertEqual(User.objects.count(), 0)
+
+    def test_register_rejects_password_missing_a_required_character_type(self):
+        for password in ("password1", "Abc1"):
+            with self.subTest(password=password):
+                response = self.client.post(
+                    "/api/register/",
+                    {"username": "valid-user", "password": password},
+                    format="json",
+                )
+
+                self.assertEqual(response.status_code, 400)
+                self.assertIn(
+                    "senha deve ter pelo menos 8 caracteres",
+                    response.data["detail"],
+                )
+        self.assertEqual(User.objects.count(), 0)
+
+
 class OfflineSyncStorageTests(TestCase):
     def setUp(self):
         self.user = User.objects.create_user(username="field-worker", password="test")
@@ -107,6 +150,22 @@ class OfflineSyncStorageTests(TestCase):
         self.assertEqual(response.status_code, 207)
         self.assertFalse(PestDetection.objects.filter(pk=self.payload["id"]).exists())
 
+    def test_sync_preserves_missing_gps_coordinates_as_null(self):
+        payload = {
+            **self.payload,
+            "id": str(uuid.uuid4()),
+            "latitude": None,
+            "longitude": None,
+            "image": "",
+        }
+
+        response = self.client.post("/api/sync/", [payload], format="json")
+
+        self.assertEqual(response.status_code, 200)
+        detection = PestDetection.objects.get(pk=payload["id"])
+        self.assertIsNone(detection.latitude)
+        self.assertIsNone(detection.longitude)
+
     @patch(
         "api.views.upload_detection_image",
         side_effect=DetectionImageUploadError(
@@ -166,6 +225,27 @@ class DetectionOwnershipTests(TestCase):
         self.assertEqual(
             [item["id"] for item in response.data],
             [str(self.detection_b.id)],
+        )
+
+    def test_map_omits_detections_saved_without_gps(self):
+        PestDetection.objects.create(
+            farm_id=self.user_a.username,
+            user=self.user_a,
+            pest_class="requeima",
+            confidence=0.5,
+            latitude=0,
+            longitude=0,
+            created_at=timezone.now(),
+        )
+        client = APIClient()
+        client.force_authenticate(user=self.user_a)
+
+        response = client.get("/api/detections/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            [item["id"] for item in response.data],
+            [str(self.detection_a.id)],
         )
 
     def test_detections_require_authentication(self):

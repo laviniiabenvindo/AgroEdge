@@ -40,12 +40,23 @@ export async function syncOfflineData(
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(
-      pendingRecords.map(({ image_data, ...record }) => ({
-        ...record,
-        image: image_data,
-        latitude: Number(Number(record.latitude).toFixed(6)),
-        longitude: Number(Number(record.longitude).toFixed(6)),
-      })),
+      pendingRecords.map(({ image_data, ...record }) => {
+        const hasCoordinates =
+          record.latitude !== null &&
+          record.longitude !== null &&
+          (record.latitude !== 0 || record.longitude !== 0);
+
+        return {
+          ...record,
+          image: image_data,
+          latitude: hasCoordinates
+            ? Number(Number(record.latitude).toFixed(6))
+            : null,
+          longitude: hasCoordinates
+            ? Number(Number(record.longitude).toFixed(6))
+            : null,
+        };
+      }),
     ),
   });
 
