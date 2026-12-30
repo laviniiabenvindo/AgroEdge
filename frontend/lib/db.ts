@@ -50,9 +50,20 @@ export async function insertDetection(
   return id;
 }
 
-export async function getPendingDetections(): Promise<AgroEdgeDB['pest_detections']['value'][]> {
+export async function getPendingDetections(
+  farmId: string | null | undefined,
+): Promise<AgroEdgeDB['pest_detections']['value'][]> {
+  if (typeof farmId !== 'string' || farmId.trim().length === 0) {
+    return [];
+  }
+
   const db = await initDB();
-  return db.getAllFromIndex(STORE_NAME, 'by-status', 'pending');
+  const pendingRecords = await db.getAllFromIndex(
+    STORE_NAME,
+    'by-status',
+    'pending',
+  );
+  return pendingRecords.filter((record) => record.farm_id === farmId);
 }
 
 export async function markAsSynced(id: string): Promise<void> {

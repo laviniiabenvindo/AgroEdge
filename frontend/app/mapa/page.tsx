@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import type { PestDetection } from '@/components/PestMap';
 import {
+  AUTH_CLEARED_EVENT,
   AUTH_EXPIRED_EVENT,
   authFetch,
   getAccessToken,
@@ -80,6 +81,7 @@ function parseDetections(payload: unknown): PestDetection[] {
 
 export default function MapaPage() {
   const router = useRouter();
+  const { bfcacheId } = router;
   const [detections, setDetections] = useState<PestDetection[]>([]);
   const [selectedFilter, setSelectedFilter] =
     useState<(typeof FILTERS)[number]['value']>('all');
@@ -89,14 +91,29 @@ export default function MapaPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    const handleAuthExpired = () => router.replace('/login');
+    const clearAccountData = () => {
+      controller.abort();
+      setDetections([]);
+      setIsLoading(false);
+      setErrorMessage('');
+    };
+    const handleAuthExpired = () => {
+      clearAccountData();
+      router.replace('/login');
+    };
+    const handleAuthCleared = () => {
+      clearAccountData();
+      router.replace('/login');
+    };
     window.addEventListener(AUTH_EXPIRED_EVENT, handleAuthExpired);
+    window.addEventListener(AUTH_CLEARED_EVENT, handleAuthCleared);
 
     if (!getAccessToken() || !getRefreshToken()) {
       router.replace('/login');
       return () => {
         controller.abort();
         window.removeEventListener(AUTH_EXPIRED_EVENT, handleAuthExpired);
+        window.removeEventListener(AUTH_CLEARED_EVENT, handleAuthCleared);
       };
     }
 
@@ -131,8 +148,9 @@ export default function MapaPage() {
     return () => {
       controller.abort();
       window.removeEventListener(AUTH_EXPIRED_EVENT, handleAuthExpired);
+      window.removeEventListener(AUTH_CLEARED_EVENT, handleAuthCleared);
     };
-  }, [retryCount, router]);
+  }, [bfcacheId, retryCount, router]);
 
   const filteredDetections =
     selectedFilter === 'all'
@@ -148,7 +166,7 @@ export default function MapaPage() {
               Mapa de Incidência de Pragas
             </h1>
             <p className="mt-1 text-sm text-[#9E9E9E]">
-              Distribuição geográfica das detecções registradas.
+              Suas detecções com coordenadas, visíveis apenas para esta conta.
             </p>
           </div>
           <Link
@@ -210,7 +228,11 @@ export default function MapaPage() {
               <p className="max-w-2xl text-sm text-red-200">{errorMessage}</p>
               <button
                 type="button"
-                onClick={() => setRetryCount((count) => count + 1)}
+                  onClick={() => {
+                    setDetections([]);
+                    setIsLoading(true);
+                    setRetryCount((count) => count + 1);
+                  }}
                 className="rounded-lg border border-red-700 px-4 py-2 text-sm font-medium text-red-100 transition-colors hover:bg-red-900/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-300"
               >
                 Tentar novamente

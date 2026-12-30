@@ -91,6 +91,19 @@ export default function Home() {
     setIsCameraActive(false);
   }, [stream]);
 
+  const clearInMemoryState = useCallback(() => {
+    stopCamera();
+    setPendingDetections([]);
+    setIsAuthReady(false);
+    setUsername('');
+    setIsSyncing(false);
+    setIsAnalyzing(false);
+    setLastGpsStatus('GPS ainda não utilizado');
+    setErrorMessage('');
+    setSyncMessage('');
+    setUltimoResultado(null);
+  }, [stopCamera]);
+
   const getCoordinates = async (): Promise<{
     latitude: number;
     longitude: number;
@@ -132,13 +145,19 @@ export default function Home() {
   };
 
   const refreshPendingDetections = async () => {
-    const records = await getPendingDetections();
-    setPendingDetections(records);
+    const farmId = username;
+    const records = await getPendingDetections(farmId);
+    if (getUsername() === farmId) {
+      setPendingDetections(records);
+    }
     return records;
   };
 
   useEffect(() => {
-    const handleAuthExpired = () => router.replace('/login');
+    const handleAuthExpired = () => {
+      clearInMemoryState();
+      router.replace('/login');
+    };
     window.addEventListener(AUTH_EXPIRED_EVENT, handleAuthExpired);
 
     if (!getAccessToken() || !getRefreshToken()) {
@@ -152,14 +171,24 @@ export default function Home() {
 
     return () =>
       window.removeEventListener(AUTH_EXPIRED_EVENT, handleAuthExpired);
-  }, [router]);
+  }, [clearInMemoryState, router]);
 
   useEffect(() => {
     if (!isAuthReady) return;
-    getPendingDetections()
-      .then(setPendingDetections)
+    let cancelled = false;
+    const farmId = username;
+    getPendingDetections(farmId)
+      .then((records) => {
+        if (!cancelled && getUsername() === farmId) {
+          setPendingDetections(records);
+        }
+      })
       .catch((error) => console.error('Erro ao ler banco local:', error));
-  }, [isAuthReady]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthReady, username]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -303,7 +332,7 @@ export default function Home() {
     setSyncMessage('');
 
     try {
-      const { syncedIds, errors } = await syncOfflineData();
+      const { syncedIds, errors } = await syncOfflineData(username);
       const remainingRecords = await refreshPendingDetections();
 
       if (ultimoResultado && syncedIds.includes(ultimoResultado.id)) {
@@ -363,6 +392,7 @@ export default function Home() {
             <button
               type="button"
               onClick={() => {
+                clearInMemoryState();
                 clearAuth();
                 router.replace('/login');
               }}

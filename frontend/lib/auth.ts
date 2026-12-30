@@ -7,6 +7,7 @@ const ACCESS_TOKEN_KEY = 'access_token';
 const REFRESH_TOKEN_KEY = 'refresh_token';
 const USERNAME_KEY = 'username';
 export const AUTH_EXPIRED_EVENT = 'agroedge:auth-expired';
+export const AUTH_CLEARED_EVENT = 'agroedge:auth-cleared';
 
 const configuredApiUrl = process.env.NEXT_PUBLIC_API_URL ?? '';
 const API_BASE_URL =
@@ -49,6 +50,9 @@ export function clearAuth(): void {
   localStorage.removeItem(ACCESS_TOKEN_KEY);
   localStorage.removeItem(REFRESH_TOKEN_KEY);
   localStorage.removeItem(USERNAME_KEY);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(AUTH_CLEARED_EVENT));
+  }
 }
 
 function redirectToLogin(): void {

@@ -3,6 +3,8 @@ from .models import PestDetection
 
 class PestDetectionSerializer(serializers.ModelSerializer):
     id = serializers.UUIDField()
+    farm_id = serializers.CharField(read_only=True)
+    user = serializers.PrimaryKeyRelatedField(read_only=True)
     image = serializers.CharField(
         required=False,
         allow_blank=True,

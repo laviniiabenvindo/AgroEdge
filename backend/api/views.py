@@ -3,7 +3,7 @@ from django.contrib.auth.models import User
 from django.db import transaction
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -26,11 +26,41 @@ class OfflineSyncView(APIView):
 
             with transaction.atomic():
                 for item in data_list:
+                    if item.get("farm_id") != request.user.username:
+                        errors.append(
+                            {
+                                "id": item.get("id"),
+                                "errors": {
+                                    "farm_id": [
+                                        "A detecção não pertence ao usuário autenticado."
+                                    ]
+                                },
+                            }
+                        )
+                        continue
+
                     serializer = PestDetectionSerializer(data=item)
 
                     if serializer.is_valid():
                         validated_data = serializer.validated_data
                         detection_id = validated_data.pop("id")
+
+                        existing = (
+                            PestDetection.objects.select_for_update()
+                            .only("user_id")
+                            .filter(pk=detection_id)
+                            .first()
+                        )
+                        if existing is not None and existing.user_id != request.user.pk:
+                            errors.append(
+                                {
+                                    "id": str(detection_id),
+                                    "errors": {
+                                        "id": ["Esta detecção pertence a outro usuário."]
+                                    },
+                                }
+                            )
+                            continue
 
                         image_base64 = (
                             validated_data.pop("image", None)
@@ -49,11 +79,12 @@ class OfflineSyncView(APIView):
                         if "image" in model_fields:
                             validated_data["image"] = ""
 
-                        if "user" in model_fields:
-                            validated_data["user"] = request.user
+                        validated_data["farm_id"] = request.user.username
+                        validated_data["user"] = request.user
 
                         obj, created = PestDetection.objects.update_or_create(
                             id=detection_id,
+                            user=request.user,
                             defaults=validated_data,
                         )
                         synced_ids.append(str(obj.id))
@@ -83,8 +114,10 @@ class OfflineSyncView(APIView):
 
 
 @api_view(["GET"])
+@permission_classes([IsAuthenticated])
 def list_detections(request):
     queryset = PestDetection.objects.filter(
+        user=request.user,
         is_active=True,
         latitude__isnull=False,
         longitude__isnull=False,

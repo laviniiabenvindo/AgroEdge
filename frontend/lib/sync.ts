@@ -1,5 +1,5 @@
 import { getPendingDetections, markAsSynced } from './db';
-import { authFetch, getApiUrl } from './auth';
+import { authFetch, getApiUrl, getUsername } from './auth';
 
 const API_URL = getApiUrl('/api/sync/');
 
@@ -7,11 +7,21 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-export async function syncOfflineData(): Promise<{
+export async function syncOfflineData(
+  farmId: string | null | undefined,
+): Promise<{
   syncedIds: string[];
   errors: string;
 }> {
-  const pendingRecords = await getPendingDetections();
+  if (typeof farmId !== 'string' || farmId.trim().length === 0) {
+    return { syncedIds: [], errors: '' };
+  }
+
+  if (getUsername() !== farmId) {
+    throw new Error('A conta autenticada mudou. Entre novamente para sincronizar.');
+  }
+
+  const pendingRecords = await getPendingDetections(farmId);
 
   if (pendingRecords.length === 0) {
     console.log('Nenhum dado pendente para sincronizar.');
@@ -19,6 +29,10 @@ export async function syncOfflineData(): Promise<{
   }
 
   console.log(`Iniciando sincronização de ${pendingRecords.length} registros...`);
+
+  if (getUsername() !== farmId) {
+    throw new Error('A conta autenticada mudou. Entre novamente para sincronizar.');
+  }
 
   const response = await authFetch(API_URL, {
     method: 'POST',
