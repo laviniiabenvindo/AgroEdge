@@ -147,6 +147,7 @@ export async function predictPest(
       tf.browser.fromPixels(imageElement)
         .resizeNearestNeighbor([224, 224])
         .toFloat()
+        .div(255)
         .expandDims()
     );
 
